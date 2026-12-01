@@ -31,9 +31,15 @@ const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
   const [showRegPassword, setShowRegPassword] = useState(false);
   const [isRegistering, setIsRegistering] = useState(false);
   const [registerError, setRegisterError] = useState("");
+  const [registerSuccess, setRegisterSuccess] = useState("");
   const { signIn } = useAuth();
   const navigate = useNavigate();
   const { toast } = useToast();
+
+  const focusContainerInput = (e: React.MouseEvent<HTMLDivElement>) => {
+    if ((e.target as HTMLElement).closest("button")) return;
+    e.currentTarget.querySelector<HTMLInputElement>("input")?.focus();
+  };
 
   // Handle Login submission
   const handleLoginSubmit = async (e: React.FormEvent) => {
@@ -41,6 +47,7 @@ const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
     if (isLoading) return;
     setIsLoading(true);
     setLoginError("");
+    setRegisterSuccess("");
 
     const inputUser = username.trim().toLowerCase();
     const inputPass = password.trim();
@@ -166,26 +173,52 @@ const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
   // Handle Register submission
   const handleRegisterSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isRegistering) return;
     setRegisterError("");
+    setRegisterSuccess("");
 
-    if (!regName || !regUsername || !regPassword) {
+    const trimmedName = regName.trim();
+    const trimmedUsername = regUsername.trim();
+    const trimmedPassword = regPassword.trim();
+
+    if (!trimmedName || !trimmedUsername || !trimmedPassword) {
       setRegisterError("Please fill all required fields");
       return;
     }
 
     setIsRegistering(true);
     try {
+      const normalizedNewUser = trimmedUsername.toLowerCase();
+      try {
+        const existingSnap = await getDocs(collection(db, "employees"));
+        const duplicate = existingSnap?.docs?.some((docSnap) => {
+          const data = docSnap.data();
+          const existingUser = String(data.username || "").trim().toLowerCase();
+          const existingStatus = String(data.status || "").trim().toLowerCase();
+          return existingUser === normalizedNewUser && existingStatus !== "declined";
+        });
+        if (duplicate) {
+          setRegisterError("Username already exists. Please choose another username.");
+          setIsRegistering(false);
+          return;
+        }
+      } catch (dupErr) {
+        console.warn("Duplicate username pre-check failed, proceeding:", dupErr);
+      }
+
       await addDoc(collection(db, "employees"), {
-        name: regName,
-        username: regUsername,
-        password: regPassword,
+        name: trimmedName,
+        username: trimmedUsername,
+        password: trimmedPassword,
         status: "Pending",
         createdAt: new Date().toISOString(),
       });
 
+      const successMsg = "Account created successfully! Pending administrator approval.";
+      setRegisterSuccess(successMsg);
       toast({
         title: "Registration Request Sent!",
-        description: "Account created! Pending administrator approval.",
+        description: successMsg,
       });
 
       // Clear fields and smoothly flip back to Login page
@@ -194,9 +227,12 @@ const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
       setRegPassword("");
       setTimeout(() => {
         setIsFlipped(false);
-      }, 500);
+      }, 1400);
     } catch (err: any) {
-      setRegisterError("Failed to register. Please try again.");
+      console.error("Registration failed:", err);
+      setRegisterError(
+        err?.message ? `Failed to register: ${err.message}` : "Failed to register. Please try again."
+      );
     } finally {
       setIsRegistering(false);
     }
@@ -367,10 +403,15 @@ const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
                 </div>
               </div>
 
-              {/* Error Message */}
+              {/* Error & Success Messages */}
               {loginError && (
                 <div className="bg-red-500/15 border border-red-500/40 text-red-300 text-xs font-medium px-3.5 py-2.5 rounded-xl text-center">
                   {loginError}
+                </div>
+              )}
+              {registerSuccess && (
+                <div role="status" className="bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 text-xs font-medium px-3.5 py-2.5 rounded-xl text-center">
+                  {registerSuccess}
                 </div>
               )}
 
@@ -385,7 +426,10 @@ const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
                     USERNAME
                   </label>
                   <div className="relative group w-full">
-                    <div className="w-full h-[54px] rounded-2xl bg-[#0c1427]/90 border border-[#223354] hover:border-[#D9A928]/50 focus-within:border-[#F5D88A] focus-within:ring-2 focus-within:ring-[#D9A928]/25 shadow-[0_4px_16px_rgba(0,0,0,0.4),inset_0_1px_0_rgba(255,255,255,0.06)] px-3.5 flex items-center transition-all duration-300">
+                    <div
+                      onClick={focusContainerInput}
+                      className="w-full h-[54px] rounded-2xl bg-[#0c1427]/90 border border-[#223354] hover:border-[#D9A928]/50 focus-within:border-[#F5D88A] focus-within:ring-2 focus-within:ring-[#D9A928]/25 shadow-[0_4px_16px_rgba(0,0,0,0.4),inset_0_1px_0_rgba(255,255,255,0.06)] px-3.5 flex items-center cursor-text transition-all duration-300"
+                    >
                       <div className="w-8 h-8 rounded-lg bg-[#D9A928]/15 border border-[#D9A928]/35 flex items-center justify-center mr-3 shrink-0 group-focus-within:bg-[#D9A928]/25 group-focus-within:border-[#F5D88A] transition-all">
                         <User className="h-4.5 w-4.5 text-[#F5D88A]" />
                       </div>
@@ -397,7 +441,7 @@ const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
                         placeholder="Enter your username" 
                         required 
                         autoComplete="username"
-                        className="w-full flex-1 bg-transparent border-none outline-none text-[#F8F5ED] placeholder-[#73829C] text-[16px] font-medium shadow-none focus:ring-0 focus:outline-none p-0"
+                        className="w-full flex-1 bg-transparent border-none outline-none text-[#F8F5ED] placeholder-[#73829C] text-[16px] font-medium shadow-none focus:ring-0 focus:outline-none p-0 select-text"
                       />
                     </div>
                   </div>
@@ -413,7 +457,10 @@ const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
                     PASSWORD
                   </label>
                   <div className="relative group w-full">
-                    <div className="w-full h-[54px] rounded-2xl bg-[#0c1427]/90 border border-[#223354] hover:border-[#D9A928]/50 focus-within:border-[#F5D88A] focus-within:ring-2 focus-within:ring-[#D9A928]/25 shadow-[0_4px_16px_rgba(0,0,0,0.4),inset_0_1px_0_rgba(255,255,255,0.06)] px-3.5 flex items-center transition-all duration-300">
+                    <div
+                      onClick={focusContainerInput}
+                      className="w-full h-[54px] rounded-2xl bg-[#0c1427]/90 border border-[#223354] hover:border-[#D9A928]/50 focus-within:border-[#F5D88A] focus-within:ring-2 focus-within:ring-[#D9A928]/25 shadow-[0_4px_16px_rgba(0,0,0,0.4),inset_0_1px_0_rgba(255,255,255,0.06)] px-3.5 flex items-center cursor-text transition-all duration-300"
+                    >
                       <div className="w-8 h-8 rounded-lg bg-[#D9A928]/15 border border-[#D9A928]/35 flex items-center justify-center mr-3 shrink-0 group-focus-within:bg-[#D9A928]/25 group-focus-within:border-[#F5D88A] transition-all">
                         <Lock className="h-4.5 w-4.5 text-[#F5D88A]" />
                       </div>
@@ -425,7 +472,7 @@ const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
                         placeholder="Enter password" 
                         required 
                         autoComplete="current-password"
-                        className="w-full flex-1 bg-transparent border-none outline-none text-[#F8F5ED] placeholder-[#73829C] text-[16px] font-medium shadow-none focus:ring-0 focus:outline-none p-0"
+                        className="w-full flex-1 bg-transparent border-none outline-none text-[#F8F5ED] placeholder-[#73829C] text-[16px] font-medium shadow-none focus:ring-0 focus:outline-none p-0 select-text"
                       />
                       <button 
                         type="button" 
@@ -458,7 +505,11 @@ const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
 
                   <button
                     type="button"
-                    onClick={() => setIsFlipped(true)}
+                    onClick={() => {
+                      setRegisterError("");
+                      setRegisterSuccess("");
+                      setIsFlipped(true);
+                    }}
                     className="text-xs sm:text-sm font-bold text-[#D9A928] hover:text-[#F5D88A] transition-colors underline underline-offset-4 cursor-pointer"
                   >
                     Register
@@ -495,10 +546,15 @@ const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
                 </div>
               </div>
 
-              {/* Error Message */}
+              {/* Error & Success Messages */}
               {registerError && (
                 <div className="bg-red-500/15 border border-red-500/40 text-red-300 text-xs font-medium px-3.5 py-2.5 rounded-xl text-center">
                   {registerError}
+                </div>
+              )}
+              {registerSuccess && (
+                <div role="status" className="bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 text-xs font-medium px-3.5 py-2.5 rounded-xl text-center">
+                  {registerSuccess}
                 </div>
               )}
 
@@ -513,7 +569,10 @@ const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
                     FULL NAME
                   </label>
                   <div className="relative group w-full">
-                    <div className="w-full h-[54px] rounded-2xl bg-[#0c1427]/90 border border-[#223354] hover:border-[#D9A928]/50 focus-within:border-[#F5D88A] focus-within:ring-2 focus-within:ring-[#D9A928]/25 shadow-[0_4px_16px_rgba(0,0,0,0.4),inset_0_1px_0_rgba(255,255,255,0.06)] px-3.5 flex items-center transition-all duration-300">
+                    <div
+                      onClick={focusContainerInput}
+                      className="w-full h-[54px] rounded-2xl bg-[#0c1427]/90 border border-[#223354] hover:border-[#D9A928]/50 focus-within:border-[#F5D88A] focus-within:ring-2 focus-within:ring-[#D9A928]/25 shadow-[0_4px_16px_rgba(0,0,0,0.4),inset_0_1px_0_rgba(255,255,255,0.06)] px-3.5 flex items-center cursor-text transition-all duration-300"
+                    >
                       <div className="w-8 h-8 rounded-lg bg-[#D9A928]/15 border border-[#D9A928]/35 flex items-center justify-center mr-3 shrink-0 group-focus-within:bg-[#D9A928]/25 group-focus-within:border-[#F5D88A] transition-all">
                         <User className="h-4.5 w-4.5 text-[#F5D88A]" />
                       </div>
@@ -524,7 +583,7 @@ const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
                         onChange={(e) => setRegName(e.target.value)} 
                         placeholder="Enter your full name" 
                         required 
-                        className="w-full flex-1 bg-transparent border-none outline-none text-[#F8F5ED] placeholder-[#73829C] text-[16px] font-medium shadow-none focus:ring-0 focus:outline-none p-0"
+                        className="w-full flex-1 bg-transparent border-none outline-none text-[#F8F5ED] placeholder-[#73829C] text-[16px] font-medium shadow-none focus:ring-0 focus:outline-none p-0 select-text"
                       />
                     </div>
                   </div>
@@ -540,7 +599,10 @@ const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
                     USERNAME
                   </label>
                   <div className="relative group w-full">
-                    <div className="w-full h-[54px] rounded-2xl bg-[#0c1427]/90 border border-[#223354] hover:border-[#D9A928]/50 focus-within:border-[#F5D88A] focus-within:ring-2 focus-within:ring-[#D9A928]/25 shadow-[0_4px_16px_rgba(0,0,0,0.4),inset_0_1px_0_rgba(255,255,255,0.06)] px-3.5 flex items-center transition-all duration-300">
+                    <div
+                      onClick={focusContainerInput}
+                      className="w-full h-[54px] rounded-2xl bg-[#0c1427]/90 border border-[#223354] hover:border-[#D9A928]/50 focus-within:border-[#F5D88A] focus-within:ring-2 focus-within:ring-[#D9A928]/25 shadow-[0_4px_16px_rgba(0,0,0,0.4),inset_0_1px_0_rgba(255,255,255,0.06)] px-3.5 flex items-center cursor-text transition-all duration-300"
+                    >
                       <div className="w-8 h-8 rounded-lg bg-[#D9A928]/15 border border-[#D9A928]/35 flex items-center justify-center mr-3 shrink-0 group-focus-within:bg-[#D9A928]/25 group-focus-within:border-[#F5D88A] transition-all">
                         <User className="h-4.5 w-4.5 text-[#F5D88A]" />
                       </div>
@@ -552,7 +614,7 @@ const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
                         placeholder="Choose a username" 
                         required 
                         autoComplete="username"
-                        className="w-full flex-1 bg-transparent border-none outline-none text-[#F8F5ED] placeholder-[#73829C] text-[16px] font-medium shadow-none focus:ring-0 focus:outline-none p-0"
+                        className="w-full flex-1 bg-transparent border-none outline-none text-[#F8F5ED] placeholder-[#73829C] text-[16px] font-medium shadow-none focus:ring-0 focus:outline-none p-0 select-text"
                       />
                     </div>
                   </div>
@@ -568,7 +630,10 @@ const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
                     PASSWORD
                   </label>
                   <div className="relative group w-full">
-                    <div className="w-full h-[54px] rounded-2xl bg-[#0c1427]/90 border border-[#223354] hover:border-[#D9A928]/50 focus-within:border-[#F5D88A] focus-within:ring-2 focus-within:ring-[#D9A928]/25 shadow-[0_4px_16px_rgba(0,0,0,0.4),inset_0_1px_0_rgba(255,255,255,0.06)] px-3.5 flex items-center transition-all duration-300">
+                    <div
+                      onClick={focusContainerInput}
+                      className="w-full h-[54px] rounded-2xl bg-[#0c1427]/90 border border-[#223354] hover:border-[#D9A928]/50 focus-within:border-[#F5D88A] focus-within:ring-2 focus-within:ring-[#D9A928]/25 shadow-[0_4px_16px_rgba(0,0,0,0.4),inset_0_1px_0_rgba(255,255,255,0.06)] px-3.5 flex items-center cursor-text transition-all duration-300"
+                    >
                       <div className="w-8 h-8 rounded-lg bg-[#D9A928]/15 border border-[#D9A928]/35 flex items-center justify-center mr-3 shrink-0 group-focus-within:bg-[#D9A928]/25 group-focus-within:border-[#F5D88A] transition-all">
                         <Lock className="h-4.5 w-4.5 text-[#F5D88A]" />
                       </div>
@@ -579,7 +644,7 @@ const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
                         onChange={(e) => setRegPassword(e.target.value)} 
                         placeholder="Create password" 
                         required 
-                        className="w-full flex-1 bg-transparent border-none outline-none text-[#F8F5ED] placeholder-[#73829C] text-[16px] font-medium shadow-none focus:ring-0 focus:outline-none p-0"
+                        className="w-full flex-1 bg-transparent border-none outline-none text-[#F8F5ED] placeholder-[#73829C] text-[16px] font-medium shadow-none focus:ring-0 focus:outline-none p-0 select-text"
                       />
                       <button 
                         type="button" 
@@ -600,7 +665,10 @@ const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
                   </span>
                   <button
                     type="button"
-                    onClick={() => setIsFlipped(false)}
+                    onClick={() => {
+                      setRegisterError("");
+                      setIsFlipped(false);
+                    }}
                     className="text-xs sm:text-sm font-bold text-[#D9A928] hover:text-[#F5D88A] transition-colors underline underline-offset-4 cursor-pointer"
                   >
                     Login
@@ -741,7 +809,7 @@ const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
           <div className={`book-card-inner ${isFlipped ? "is-flipped" : ""}`}>
             
             {/* ---------------- FRONT PAGE: SIGN IN ---------------- */}
-            <div className="book-face p-8 lg:p-12 xl:p-16 relative overflow-hidden bg-gradient-to-b from-[#0e172e] via-[#0c1427] to-[#080f20]">
+            <div className="book-face p-8 lg:p-12 xl:p-16 relative overflow-hidden bg-gradient-to-b from-[#0e172e] via-[#0c1427] to-[#080f20]" aria-hidden={isFlipped}>
               
               {/* Concentric Gold Arcs: Top-Right */}
               <svg 
@@ -795,10 +863,15 @@ const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
                   </div>
                 </div>
 
-                {/* Error Message Display */}
+                {/* Error & Success Messages */}
                 {loginError && (
                   <div className="bg-red-500/15 border border-red-500/40 text-red-300 text-xs sm:text-sm font-medium px-4 py-2.5 rounded-xl text-center shadow-inner">
                     {loginError}
+                  </div>
+                )}
+                {registerSuccess && (
+                  <div role="status" className="bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 text-xs sm:text-sm font-medium px-4 py-2.5 rounded-xl text-center shadow-inner">
+                    {registerSuccess}
                   </div>
                 )}
 
@@ -814,7 +887,10 @@ const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
                           <span>USERNAME</span>
                         </label>
                       </div>
-                      <div className="group/input relative w-full h-[58px] xl:h-[62px] rounded-2xl bg-[#0f172e]/90 hover:bg-[#121c38]/95 border-1.5 border-[#2b3e63] hover:border-[#D9A928]/60 focus-within:border-[#F5D88A] focus-within:ring-4 focus-within:ring-[#D9A928]/20 shadow-[0_6px_20px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.08)] px-4 flex items-center transition-all duration-300">
+                      <div
+                        onClick={focusContainerInput}
+                        className="group/input relative w-full h-[58px] xl:h-[62px] rounded-2xl bg-[#0f172e]/90 hover:bg-[#121c38]/95 border-1.5 border-[#2b3e63] hover:border-[#D9A928]/60 focus-within:border-[#F5D88A] focus-within:ring-4 focus-within:ring-[#D9A928]/20 shadow-[0_6px_20px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.08)] px-4 flex items-center cursor-text transition-all duration-300"
+                      >
                         <div className="w-10 h-10 xl:w-11 xl:h-11 rounded-xl bg-gradient-to-br from-[#D9A928]/25 via-[#C89B2B]/15 to-[#8C6D1F]/20 border border-[#D9A928]/50 flex items-center justify-center mr-3.5 shrink-0 shadow-sm group-focus-within/input:border-[#F5D88A] group-focus-within/input:bg-[#D9A928]/35 transition-all duration-300">
                           <User className="h-5 w-5 text-[#F5D88A] group-focus-within/input:scale-110 transition-transform" />
                         </div>
@@ -826,7 +902,7 @@ const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
                           placeholder="Enter your username" 
                           required 
                           autoComplete="username"
-                          className="w-full flex-1 bg-transparent border-none outline-none text-[#F8F5ED] placeholder-[#7E8EA8] text-base xl:text-[17px] font-medium shadow-none focus:ring-0 focus:outline-none p-0 tracking-wide"
+                          className="w-full flex-1 bg-transparent border-none outline-none text-[#F8F5ED] placeholder-[#7E8EA8] text-base xl:text-[17px] font-medium shadow-none focus:ring-0 focus:outline-none p-0 tracking-wide select-text"
                         />
                       </div>
                     </div>
@@ -839,7 +915,10 @@ const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
                           <span>PASSWORD</span>
                         </label>
                       </div>
-                      <div className="group/input relative w-full h-[58px] xl:h-[62px] rounded-2xl bg-[#0f172e]/90 hover:bg-[#121c38]/95 border-1.5 border-[#2b3e63] hover:border-[#D9A928]/60 focus-within:border-[#F5D88A] focus-within:ring-4 focus-within:ring-[#D9A928]/20 shadow-[0_6px_20px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.08)] px-4 flex items-center transition-all duration-300">
+                      <div
+                        onClick={focusContainerInput}
+                        className="group/input relative w-full h-[58px] xl:h-[62px] rounded-2xl bg-[#0f172e]/90 hover:bg-[#121c38]/95 border-1.5 border-[#2b3e63] hover:border-[#D9A928]/60 focus-within:border-[#F5D88A] focus-within:ring-4 focus-within:ring-[#D9A928]/20 shadow-[0_6px_20px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.08)] px-4 flex items-center cursor-text transition-all duration-300"
+                      >
                         <div className="w-10 h-10 xl:w-11 xl:h-11 rounded-xl bg-gradient-to-br from-[#D9A928]/25 via-[#C89B2B]/15 to-[#8C6D1F]/20 border border-[#D9A928]/50 flex items-center justify-center mr-3.5 shrink-0 shadow-sm group-focus-within/input:border-[#F5D88A] group-focus-within/input:bg-[#D9A928]/35 transition-all duration-300">
                           <Lock className="h-5 w-5 text-[#F5D88A] group-focus-within/input:scale-110 transition-transform" />
                         </div>
@@ -851,7 +930,7 @@ const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
                           placeholder="Enter password" 
                           required 
                           autoComplete="current-password"
-                          className="w-full flex-1 bg-transparent border-none outline-none text-[#F8F5ED] placeholder-[#7E8EA8] text-base xl:text-[17px] font-medium shadow-none focus:ring-0 focus:outline-none p-0 tracking-wide"
+                          className="w-full flex-1 bg-transparent border-none outline-none text-[#F8F5ED] placeholder-[#7E8EA8] text-base xl:text-[17px] font-medium shadow-none focus:ring-0 focus:outline-none p-0 tracking-wide select-text"
                         />
                         <button 
                           type="button" 
@@ -885,7 +964,11 @@ const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
                     {/* Book Flip to Register Page */}
                     <button
                       type="button"
-                      onClick={() => setIsFlipped(true)}
+                      onClick={() => {
+                        setRegisterError("");
+                        setRegisterSuccess("");
+                        setIsFlipped(true);
+                      }}
                       className="text-xs sm:text-sm font-bold text-[#D9A928] hover:text-[#F5D88A] transition-colors underline underline-offset-4 cursor-pointer"
                     >
                       Register
@@ -909,7 +992,7 @@ const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
             </div>
 
             {/* ---------------- BACK PAGE: REGISTER (3D Book Turned View) ---------------- */}
-            <div className="book-face-back p-8 lg:p-12 xl:p-16 relative overflow-hidden bg-gradient-to-b from-[#0e172e] via-[#0c1427] to-[#080f20]">
+            <div className="book-face-back p-8 lg:p-12 xl:p-16 overflow-hidden bg-gradient-to-b from-[#0e172e] via-[#0c1427] to-[#080f20]" aria-hidden={!isFlipped}>
               
               {/* Concentric Gold Arcs: Top-Right */}
               <svg 
@@ -927,7 +1010,7 @@ const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
                 </defs>
                 <circle cx="150" cy="0" r="45" stroke="url(#deskRegGoldArcTR)" strokeWidth="1.8" />
                 <circle cx="150" cy="0" r="85" stroke="url(#deskRegGoldArcTR)" strokeWidth="1.8" />
-                <circle cx="150" cy="150" r="125" stroke="url(#deskRegGoldArcTR)" strokeWidth="1.8" />
+                <circle cx="150" cy="0" r="125" stroke="url(#deskRegGoldArcTR)" strokeWidth="1.8" />
               </svg>
 
               {/* Concentric Gold Arcs: Bottom-Right */}
@@ -963,10 +1046,15 @@ const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
                   </div>
                 </div>
 
-                {/* Error Message Display */}
+                {/* Error & Success Messages */}
                 {registerError && (
                   <div className="bg-red-500/15 border border-red-500/40 text-red-300 text-xs sm:text-sm font-medium px-4 py-2.5 rounded-xl text-center shadow-inner">
                     {registerError}
+                  </div>
+                )}
+                {registerSuccess && (
+                  <div role="status" className="bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 text-xs sm:text-sm font-medium px-4 py-2.5 rounded-xl text-center shadow-inner">
+                    {registerSuccess}
                   </div>
                 )}
 
@@ -980,7 +1068,10 @@ const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
                         <span className="w-2 h-2 rounded-full bg-gradient-to-r from-[#D9A928] to-[#F5D88A] shadow-[0_0_8px_rgba(217,169,40,0.8)]" />
                         <span>FULL NAME</span>
                       </label>
-                      <div className="group/input relative w-full h-[54px] xl:h-[58px] rounded-2xl bg-[#0f172e]/90 hover:bg-[#121c38]/95 border-1.5 border-[#2b3e63] hover:border-[#D9A928]/60 focus-within:border-[#F5D88A] focus-within:ring-4 focus-within:ring-[#D9A928]/20 shadow-[0_6px_20px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.08)] px-4 flex items-center transition-all duration-300">
+                      <div
+                        onClick={focusContainerInput}
+                        className="group/input relative w-full h-[54px] xl:h-[58px] rounded-2xl bg-[#0f172e]/90 hover:bg-[#121c38]/95 border-1.5 border-[#2b3e63] hover:border-[#D9A928]/60 focus-within:border-[#F5D88A] focus-within:ring-4 focus-within:ring-[#D9A928]/20 shadow-[0_6px_20px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.08)] px-4 flex items-center cursor-text transition-all duration-300"
+                      >
                         <div className="w-9 h-9 xl:w-10 xl:h-10 rounded-xl bg-gradient-to-br from-[#D9A928]/25 via-[#C89B2B]/15 to-[#8C6D1F]/20 border border-[#D9A928]/50 flex items-center justify-center mr-3 shrink-0 shadow-sm group-focus-within/input:border-[#F5D88A] group-focus-within/input:bg-[#D9A928]/35 transition-all duration-300">
                           <User className="h-4.5 w-4.5 text-[#F5D88A] group-focus-within/input:scale-110 transition-transform" />
                         </div>
@@ -991,7 +1082,7 @@ const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
                           onChange={(e) => setRegName(e.target.value)} 
                           placeholder="Enter your full name" 
                           required 
-                          className="w-full flex-1 bg-transparent border-none outline-none text-[#F8F5ED] placeholder-[#7E8EA8] text-sm sm:text-base font-medium shadow-none focus:ring-0 focus:outline-none p-0 tracking-wide"
+                          className="w-full flex-1 bg-transparent border-none outline-none text-[#F8F5ED] placeholder-[#7E8EA8] text-sm sm:text-base font-medium shadow-none focus:ring-0 focus:outline-none p-0 tracking-wide select-text"
                         />
                       </div>
                     </div>
@@ -1002,7 +1093,10 @@ const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
                         <span className="w-2 h-2 rounded-full bg-gradient-to-r from-[#D9A928] to-[#F5D88A] shadow-[0_0_8px_rgba(217,169,40,0.8)]" />
                         <span>USERNAME</span>
                       </label>
-                      <div className="group/input relative w-full h-[54px] xl:h-[58px] rounded-2xl bg-[#0f172e]/90 hover:bg-[#121c38]/95 border-1.5 border-[#2b3e63] hover:border-[#D9A928]/60 focus-within:border-[#F5D88A] focus-within:ring-4 focus-within:ring-[#D9A928]/20 shadow-[0_6px_20px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.08)] px-4 flex items-center transition-all duration-300">
+                      <div
+                        onClick={focusContainerInput}
+                        className="group/input relative w-full h-[54px] xl:h-[58px] rounded-2xl bg-[#0f172e]/90 hover:bg-[#121c38]/95 border-1.5 border-[#2b3e63] hover:border-[#D9A928]/60 focus-within:border-[#F5D88A] focus-within:ring-4 focus-within:ring-[#D9A928]/20 shadow-[0_6px_20px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.08)] px-4 flex items-center cursor-text transition-all duration-300"
+                      >
                         <div className="w-9 h-9 xl:w-10 xl:h-10 rounded-xl bg-gradient-to-br from-[#D9A928]/25 via-[#C89B2B]/15 to-[#8C6D1F]/20 border border-[#D9A928]/50 flex items-center justify-center mr-3 shrink-0 shadow-sm group-focus-within/input:border-[#F5D88A] group-focus-within/input:bg-[#D9A928]/35 transition-all duration-300">
                           <User className="h-4.5 w-4.5 text-[#F5D88A] group-focus-within/input:scale-110 transition-transform" />
                         </div>
@@ -1014,7 +1108,7 @@ const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
                           placeholder="Create username" 
                           required 
                           autoComplete="username"
-                          className="w-full flex-1 bg-transparent border-none outline-none text-[#F8F5ED] placeholder-[#7E8EA8] text-sm sm:text-base font-medium shadow-none focus:ring-0 focus:outline-none p-0 tracking-wide"
+                          className="w-full flex-1 bg-transparent border-none outline-none text-[#F8F5ED] placeholder-[#7E8EA8] text-sm sm:text-base font-medium shadow-none focus:ring-0 focus:outline-none p-0 tracking-wide select-text"
                         />
                       </div>
                     </div>
@@ -1025,7 +1119,10 @@ const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
                         <span className="w-2 h-2 rounded-full bg-gradient-to-r from-[#D9A928] to-[#F5D88A] shadow-[0_0_8px_rgba(217,169,40,0.8)]" />
                         <span>PASSWORD</span>
                       </label>
-                      <div className="group/input relative w-full h-[54px] xl:h-[58px] rounded-2xl bg-[#0f172e]/90 hover:bg-[#121c38]/95 border-1.5 border-[#2b3e63] hover:border-[#D9A928]/60 focus-within:border-[#F5D88A] focus-within:ring-4 focus-within:ring-[#D9A928]/20 shadow-[0_6px_20px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.08)] px-4 flex items-center transition-all duration-300">
+                      <div
+                        onClick={focusContainerInput}
+                        className="group/input relative w-full h-[54px] xl:h-[58px] rounded-2xl bg-[#0f172e]/90 hover:bg-[#121c38]/95 border-1.5 border-[#2b3e63] hover:border-[#D9A928]/60 focus-within:border-[#F5D88A] focus-within:ring-4 focus-within:ring-[#D9A928]/20 shadow-[0_6px_20px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.08)] px-4 flex items-center cursor-text transition-all duration-300"
+                      >
                         <div className="w-9 h-9 xl:w-10 xl:h-10 rounded-xl bg-gradient-to-br from-[#D9A928]/25 via-[#C89B2B]/15 to-[#8C6D1F]/20 border border-[#D9A928]/50 flex items-center justify-center mr-3 shrink-0 shadow-sm group-focus-within/input:border-[#F5D88A] group-focus-within/input:bg-[#D9A928]/35 transition-all duration-300">
                           <Lock className="h-4.5 w-4.5 text-[#F5D88A] group-focus-within/input:scale-110 transition-transform" />
                         </div>
@@ -1036,7 +1133,7 @@ const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
                           onChange={(e) => setRegPassword(e.target.value)} 
                           placeholder="Create password" 
                           required 
-                          className="w-full flex-1 bg-transparent border-none outline-none text-[#F8F5ED] placeholder-[#7E8EA8] text-sm sm:text-base font-medium shadow-none focus:ring-0 focus:outline-none p-0 tracking-wide"
+                          className="w-full flex-1 bg-transparent border-none outline-none text-[#F8F5ED] placeholder-[#7E8EA8] text-sm sm:text-base font-medium shadow-none focus:ring-0 focus:outline-none p-0 tracking-wide select-text"
                         />
                         <button 
                           type="button" 
@@ -1057,7 +1154,10 @@ const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
                     </span>
                     <button
                       type="button"
-                      onClick={() => setIsFlipped(false)}
+                      onClick={() => {
+                        setRegisterError("");
+                        setIsFlipped(false);
+                      }}
                       className="text-xs sm:text-sm font-bold text-[#D9A928] hover:text-[#F5D88A] transition-colors underline underline-offset-4 cursor-pointer"
                     >
                       Sign In
