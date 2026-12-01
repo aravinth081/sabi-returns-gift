@@ -44,6 +44,7 @@ import {
 } from "lucide-react";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, Legend, ComposedChart, Line } from 'recharts';
 import { SHIPPING_LOGO_DATA_URL } from "@/constants/shippingLogo";
+import { getShippingSenderDetails } from "@/lib/shippingLabelUtils";
 // --- CODE SPLIT: LAZY LOAD HEAVY SUB-VIEWS & MODALS ---
 const OrderInvoiceView = lazy(() => import("@/components/OrderInvoiceView"));
 const DailyTasksBoard = lazy(() => import("@/components/DailyTasksBoard"));
@@ -13729,14 +13730,14 @@ export default function Dashboard({ initialTab }: { initialTab?: any } = {}) {
                       <p className="font-black text-black">
                         INVOICE NO: <span className="font-mono font-extrabold text-[12px]">{getSerial(shippingOrder.id)}</span>
                       </p>
-                      <p className="font-extrabold text-gray-700">
-                        DATE: {shippingOrder.deliveryDate || shippingOrder.functionDate || shippingOrder.orderDate || new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })}
-                      </p>
                       <p className="font-extrabold text-black truncate max-w-[190px]" title={shippingOrder.chocolate}>
                         ITEM: {shippingOrder.chocolate}
                       </p>
                       <p className="font-black text-black">
                         QTY: <span className="font-black text-[12px]">{shippingOrder.count}</span>
+                      </p>
+                      <p className="font-extrabold text-black break-words max-w-[190px]" title={shippingOrder.name}>
+                        CUSTOMER NAME: <span className="font-black">{shippingOrder.name || '-'}</span>
                       </p>
                     </div>
                     <div className="flex flex-col items-center shrink-0">
@@ -13754,15 +13755,20 @@ export default function Dashboard({ initialTab }: { initialTab?: any } = {}) {
                   </div>
 
                   {/* SENDER DETAILS */}
-                  <div className="pt-2 text-[11px] leading-tight space-y-0.5">
-                    <p className="font-black text-[10px] uppercase text-gray-500 tracking-wider">Sender Details (From):</p>
-                    <p className="font-black text-black text-xs">Sabi Return Gifts</p>
-                    <p className="font-semibold text-gray-800 leading-snug">
-                      No.2/35 ayyavupuram, 57th st street, West k.k.nagar, near pondicherry guest house
-                    </p>
-                    <p className="font-semibold text-gray-800">Chennai City South, TAMIL NADU - 600078</p>
-                    <p className="font-bold text-black mt-0.5">Phone: 8220638753</p>
-                  </div>
+                  {(() => {
+                    const senderDetails = getShippingSenderDetails(shippingOrder.orderType);
+                    return (
+                      <div className="pt-2 text-[11px] leading-tight space-y-0.5">
+                        <p className="font-black text-[10px] uppercase text-gray-500 tracking-wider">Sender Details (From):</p>
+                        <p className="font-black text-black text-xs">{senderDetails.senderName}</p>
+                        <p className="font-semibold text-gray-800 leading-snug">
+                          No.2/35 ayyavupuram, 57th st street, West k.k.nagar, near pondicherry guest house
+                        </p>
+                        <p className="font-semibold text-gray-800">Chennai City South, TAMIL NADU - 600078</p>
+                        <p className="font-bold text-black mt-0.5">Phone: {senderDetails.senderPhone}</p>
+                      </div>
+                    );
+                  })()}
                 </div>
 
                 {/* BOTTOM FOOTER OF LABEL */}
