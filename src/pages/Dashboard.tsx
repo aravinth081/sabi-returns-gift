@@ -44,7 +44,12 @@ import {
 } from "lucide-react";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, Legend, ComposedChart, Line } from 'recharts';
 import { SHIPPING_LOGO_DATA_URL } from "@/constants/shippingLogo";
-import { getShippingSenderDetails } from "@/lib/shippingLabelUtils";
+import {
+  getShippingSenderDetails,
+  mapOrderToShippingLabelData,
+  printShippingLabels,
+  cleanupShippingPrintFrame,
+} from "@/lib/shippingLabelUtils";
 // --- CODE SPLIT: LAZY LOAD HEAVY SUB-VIEWS & MODALS ---
 const OrderInvoiceView = lazy(() => import("@/components/OrderInvoiceView"));
 const DailyTasksBoard = lazy(() => import("@/components/DailyTasksBoard"));
@@ -3014,6 +3019,9 @@ export default function Dashboard({ initialTab }: { initialTab?: any } = {}) {
   const [isReportPreviewOpen, setIsReportPreviewOpen] = useState(false);
   const [isShippingOpen, setIsShippingOpen] = useState(false);
   const [shippingOrder, setShippingOrder] = useState<any>(null);
+  const [isBulkPrintingShipping, setIsBulkPrintingShipping] = useState(false);
+
+  useEffect(() => () => cleanupShippingPrintFrame(), []);
 
   const [formData, setFormData] = useState({ id: null as any, fireId: null as any, name: "", shippingName: "", phone: "", orderDate: "", functionDate: "", deliveryDate: "", chocolate: "", count: "", address: "", status: "In Process", paymentStatus: "Pending", discount: 0, isDeliveryFree: false, isChennai: false, orderType: "Sabi", role: "Others", orderStatus: "image edited (not paid)", category: "chocolate", manualDeliveryFee: "", advanceAmount: "", manualProductPrice: "", pricingType: 'retail' as 'retail' | 'wholesale', inventory: "Inventory 1", location: "" });
 
@@ -6674,61 +6682,49 @@ export default function Dashboard({ initialTab }: { initialTab?: any } = {}) {
     }
   };
 
-  const handlePrintShipping = () => {
-    const element = document.getElementById("shipping-label-content");
-    if (!element) return;
-    const printWindow = window.open("", "_blank", "width=600,height=800");
-    if (printWindow) {
-      printWindow.document.write(`
-        <!DOCTYPE html>
-        <html>
-          <head>
-            <title>Shipping Label 4x6 - ${getSerial(shippingOrder.id)}</title>
-            <style>
-              @page {
-                size: 4in 6in;
-                margin: 0;
-              }
-              * {
-                box-sizing: border-box;
-                margin: 0;
-                padding: 0;
-              }
-              body {
-                font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-                background: #ffffff;
-                color: #000000;
-                display: flex;
-                justify-content: center;
-                align-items: flex-start;
-                -webkit-print-color-adjust: exact;
-                print-color-adjust: exact;
-              }
-              .label-wrap {
-                width: 4in;
-                height: 6in;
-                padding: 0.22in;
-                background: #ffffff;
-                box-sizing: border-box;
-                overflow: hidden;
-              }
-            </style>
-          </head>
-          <body>
-            <div class="label-wrap">
-              ${element.innerHTML}
-            </div>
-            <script>
-              window.onload = function() {
-                window.focus();
-                window.print();
-                window.close();
-              };
-            </script>
-          </body>
-        </html>
-      `);
-      printWindow.document.close();
+  const handlePrintShipping = async () => {
+    if (!shippingOrder) return;
+    try {
+      const triggered = await printShippingLabels(
+        [mapOrderToShippingLabelData(shippingOrder, getSerial)],
+        { documentTitle: `Shipping Label 4x6 - ${getSerial(shippingOrder.id)}` }
+      );
+      if (!triggered) {
+        toast.error("Unable to open print dialog. Please check your browser settings.");
+      }
+    } catch (err) {
+      console.error("Shipping label print error:", err);
+      toast.error("Failed to print shipping label.");
+    }
+  };
+
+  const handleBulkPrintShipping = async () => {
+    if (isBulkPrintingShipping) return;
+    if (sortedDashboardOrders.length === 0) {
+      toast.error("No filtered orders to print.");
+      return;
+    }
+
+    setIsBulkPrintingShipping(true);
+    const count = sortedDashboardOrders.length;
+    toast.info(`Preparing ${count} shipping label${count === 1 ? "" : "s"} for printing...`);
+
+    try {
+      const labels = sortedDashboardOrders.map((order) =>
+        mapOrderToShippingLabelData(order, getSerial)
+      );
+      const dateSuffix = deliveryDates.length > 0 ? ` - ${deliveryDates.join("_")}` : "";
+      const triggered = await printShippingLabels(labels, {
+        documentTitle: `Shipping Labels (${count})${dateSuffix}`,
+      });
+      if (!triggered) {
+        toast.error("Unable to open print dialog. Please check your browser settings.");
+      }
+    } catch (err) {
+      console.error("Bulk shipping print error:", err);
+      toast.error("Failed to print shipping labels.");
+    } finally {
+      setIsBulkPrintingShipping(false);
     }
   };
 
@@ -9889,7 +9885,7 @@ export default function Dashboard({ initialTab }: { initialTab?: any } = {}) {
 
 
                     <div className="flex items-center gap-3 sm:gap-4 w-full lg:w-auto flex-wrap">
-                      <div className="flex items-center gap-3">
+                      <div className="flex items-center gap-3 flex-wrap">
                         <h2 className={`text-2xl font-bold text-amber-400 whitespace-nowrap hidden md:block`}>Order Records</h2>
                         <button
                           onClick={() => {
@@ -10054,6 +10050,31 @@ export default function Dashboard({ initialTab }: { initialTab?: any } = {}) {
                             <span>Clear All Filters</span>
                           </button>
                         )}
+
+                        {/* 🟢 BULK PRINT ALL FILTERED SHIPPING LABELS BUTTON */}
+                        <button
+                          type="button"
+                          onClick={handleBulkPrintShipping}
+                          disabled={sortedDashboardOrders.length === 0 || isBulkPrintingShipping}
+                          data-testid="bulk-print-shipping-btn"
+                          className="h-9 md:h-10 px-3.5 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 disabled:from-slate-700 disabled:to-slate-700 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-xl font-extrabold text-xs flex items-center gap-1.5 shadow-md hover:shadow-lg transition-all cursor-pointer shrink-0 border border-purple-400/40 uppercase tracking-wider"
+                          title={
+                            sortedDashboardOrders.length > 0
+                              ? `Print shipping labels for all ${sortedDashboardOrders.length} filtered order${sortedDashboardOrders.length === 1 ? "" : "s"} (4×6")`
+                              : "No filtered orders to print"
+                          }
+                        >
+                          {isBulkPrintingShipping ? (
+                            <Loader2 size={15} strokeWidth={2.5} className="animate-spin" />
+                          ) : (
+                            <Truck size={15} strokeWidth={2.5} />
+                          )}
+                          <span>
+                            {isBulkPrintingShipping
+                              ? "Printing..."
+                              : `Print All${sortedDashboardOrders.length > 0 ? ` (${sortedDashboardOrders.length})` : ""}`}
+                          </span>
+                        </button>
                       </div>
                     </div>
 
