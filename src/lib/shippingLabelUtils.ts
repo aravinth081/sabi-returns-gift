@@ -2,6 +2,7 @@ import { SHIPPING_LOGO_DATA_URL } from '@/constants/shippingLogo';
 import { formatPhoneNumber } from '@/lib/utils';
 
 export const SHIPPING_PRINT_IFRAME_ID = 'sabi-shipping-print-frame';
+export const SHIPPING_LABEL_FONT_FAMILY = '"Arial", "Helvetica Neue", Helvetica, sans-serif';
 
 export interface ShippingSenderDetails {
   senderName: string;
@@ -128,6 +129,70 @@ export function getShippingSenderDetails(orderType?: string): ShippingSenderDeta
   };
 }
 
+export interface ShippingFooterBranding {
+  brandName: string;
+  thankYouText: string;
+  instagramHandle: string;
+}
+
+/**
+ * Resolves the thank-you message and Instagram handle shown at the bottom of
+ * the 4x6 shipping label based on the order's selected order type.
+ */
+export function getShippingFooterBranding(orderType?: string): ShippingFooterBranding {
+  const raw = String(orderType || '').trim();
+  const clean = raw.toLowerCase().replace(/[^a-z0-9]/g, '');
+
+  if (clean === 'thaaru' || clean.includes('thaaru') || clean === 'subtaru') {
+    return {
+      brandName: 'Thaaru',
+      thankYouText: 'Thank you for choosing Thaaru!',
+      instagramHandle: '@gifts_by_thaaru',
+    };
+  }
+
+  if (
+    clean === 'chocowrapz' ||
+    clean === 'chocwraps' ||
+    clean.includes('chocowrap') ||
+    clean.includes('chocwrap') ||
+    clean.includes('chocowraoz')
+  ) {
+    return {
+      brandName: 'Choco Wrapz',
+      thankYouText: 'Thank you for choosing Choco Wrapz!',
+      instagramHandle: '@choco.wrapz',
+    };
+  }
+
+  if (
+    clean.includes('custom2snap') ||
+    clean.includes('snap2custom') ||
+    clean.includes('customtosnap') ||
+    clean.includes('snaptocustom')
+  ) {
+    return {
+      brandName: 'Custom2snap',
+      thankYouText: 'Thank you for choosing Custom2snap!',
+      instagramHandle: '@snap2custom_giftz',
+    };
+  }
+
+  if (!clean || clean === 'sabi' || clean.includes('sabi')) {
+    return {
+      brandName: 'Sabi Return Gifts',
+      thankYouText: 'Thank you for choosing Sabi Return Gifts!',
+      instagramHandle: '@sabi_return_gifts',
+    };
+  }
+
+  return {
+    brandName: raw,
+    thankYouText: `Thank you for choosing ${raw}!`,
+    instagramHandle: '@sabi_return_gifts',
+  };
+}
+
 /**
  * Renders the HTML markup for a single 4x6 shipping label page.
  */
@@ -137,6 +202,7 @@ export function buildSingleShippingLabelMarkup(
   fallbackLogoSrc?: string
 ): string {
   const senderDetails = getShippingSenderDetails(label.orderType);
+  const footerBranding = getShippingFooterBranding(label.orderType);
   const barcodeUrl = buildBarcodeUrl(label.serial);
   const fallbackHandler = fallbackLogoSrc
     ? ` onerror="this.onerror=null;this.src='${escapeHtml(fallbackLogoSrc)}';"`
@@ -198,9 +264,27 @@ export function buildSingleShippingLabelMarkup(
     </div>
   </div>
 
-  <div class="label-footer">
-    <span>FRAGILE • HANDLE WITH CARE</span>
-    <span>STANDARD 4×6"</span>
+  <div class="label-bottom-group">
+    <div class="brand-footer-note">
+      <p class="thank-you-line">
+        <svg class="footer-icon heart-icon" width="14" height="14" viewBox="0 0 24 24" fill="#000000" aria-hidden="true">
+          <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
+        </svg>
+        <span>${escapeHtml(footerBranding.thankYouText)}</span>
+      </p>
+      <p class="instagram-line">
+        <svg class="footer-icon instagram-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#000000" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="2.5" y="2.5" width="19" height="19" rx="5" ry="5" />
+          <circle cx="12" cy="12" r="4.2" />
+          <circle cx="17.5" cy="6.5" r="1.2" fill="#000000" stroke="none" />
+        </svg>
+        <span>Instagram: ${escapeHtml(footerBranding.instagramHandle)}</span>
+      </p>
+    </div>
+    <div class="label-footer">
+      <span>FRAGILE • HANDLE WITH CARE</span>
+      <span>STANDARD 4×6"</span>
+    </div>
   </div>
 </div>`;
 }
@@ -244,7 +328,7 @@ export function buildShippingLabelsPrintHtml(
         padding: 0;
         background: #ffffff;
         color: #000000;
-        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+        font-family: ${SHIPPING_LABEL_FONT_FAMILY};
         -webkit-print-color-adjust: exact;
         print-color-adjust: exact;
       }
@@ -293,38 +377,38 @@ export function buildShippingLabelsPrintHtml(
         margin-bottom: 6px;
       }
       .shipping-to-label {
-        font-weight: 800;
+        font-weight: 900;
         font-size: 12px;
         text-transform: uppercase;
-        color: #6b7280;
-        letter-spacing: 0.05em;
+        color: #000000;
+        letter-spacing: 0.08em;
       }
       .recipient-name {
-        font-size: 15px;
+        font-size: 16px;
         font-weight: 900;
         color: #000000;
-        letter-spacing: 0.025em;
+        letter-spacing: 0.02em;
         overflow-wrap: break-word;
         word-break: break-word;
         max-width: 210px;
         line-height: 1.25;
-        margin-top: 2px;
+        margin-top: 3px;
       }
       .recipient-phone {
-        font-size: 13px;
-        font-weight: 800;
+        font-size: 14px;
+        font-weight: 900;
         margin-top: 4px;
         color: #000000;
       }
       .recipient-address {
-        font-size: 11px;
-        font-weight: 600;
+        font-size: 12px;
+        font-weight: 700;
         margin-top: 4px;
-        color: #1f2937;
+        color: #000000;
         overflow-wrap: break-word;
         word-break: break-word;
         max-width: 210px;
-        line-height: 1.375;
+        line-height: 1.35;
       }
       .logo-box {
         flex-shrink: 0;
@@ -414,51 +498,89 @@ export function buildShippingLabelsPrintHtml(
         font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
       }
       .sender-section {
-        padding-top: 8px;
-        font-size: 11px;
-        line-height: 1.25;
+        padding-top: 10px;
+        font-size: 12px;
+        line-height: 1.3;
       }
       .sender-heading {
         font-weight: 900;
-        font-size: 10px;
+        font-size: 12px;
         text-transform: uppercase;
-        color: #6b7280;
-        letter-spacing: 0.05em;
-        margin-bottom: 2px;
+        color: #000000;
+        letter-spacing: 0.08em;
+        margin-bottom: 3px;
       }
       .sender-name {
         font-weight: 900;
         color: #000000;
-        font-size: 12px;
-        margin-bottom: 2px;
+        font-size: 14px;
+        margin-bottom: 3px;
       }
       .sender-address {
-        font-weight: 600;
-        color: #1f2937;
-        line-height: 1.375;
+        font-weight: 700;
+        color: #000000;
+        font-size: 12px;
+        line-height: 1.35;
         margin-bottom: 2px;
       }
       .sender-city {
-        font-weight: 600;
-        color: #1f2937;
+        font-weight: 700;
+        color: #000000;
+        font-size: 12px;
         margin-bottom: 2px;
       }
       .sender-phone {
-        font-weight: 700;
+        font-weight: 900;
         color: #000000;
-        margin-top: 2px;
+        font-size: 12.5px;
+        margin-top: 4px;
+      }
+      .label-bottom-group {
+        width: 100%;
+      }
+      .brand-footer-note {
+        text-align: center;
+        padding-bottom: 8px;
+      }
+      .thank-you-line {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 5px;
+        font-size: 13px;
+        font-weight: 900;
+        color: #000000;
+        line-height: 1.25;
+        letter-spacing: 0.01em;
+      }
+      .instagram-line {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 5px;
+        font-size: 13.5px;
+        font-weight: 900;
+        color: #000000;
+        line-height: 1.25;
+        margin-top: 4px;
+        letter-spacing: 0.01em;
+      }
+      .footer-icon {
+        flex-shrink: 0;
+        display: inline-block;
+        vertical-align: middle;
       }
       .label-footer {
-        border-top: 1px dashed #9ca3af;
-        padding-top: 6px;
+        border-top: 2px dashed #000000;
+        padding-top: 8px;
         display: flex;
         justify-content: space-between;
         align-items: center;
-        font-size: 9px;
+        font-size: 11px;
         font-weight: 900;
-        color: #6b7280;
+        color: #000000;
         text-transform: uppercase;
-        letter-spacing: 0.05em;
+        letter-spacing: 0.08em;
       }
     </style>
   </head>

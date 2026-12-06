@@ -45,6 +45,8 @@ import {
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, Legend, ComposedChart, Line } from 'recharts';
 import { SHIPPING_LOGO_DATA_URL } from "@/constants/shippingLogo";
 import {
+  SHIPPING_LABEL_FONT_FAMILY,
+  getShippingFooterBranding,
   getShippingSenderDetails,
   mapOrderToShippingLabelData,
   printShippingLabels,
@@ -13695,7 +13697,7 @@ export default function Dashboard({ initialTab }: { initialTab?: any } = {}) {
               {/* 4x6 INCH LABEL CONTAINER */}
               <div
                 id="shipping-label-content"
-                className="bg-white text-black font-sans shadow-2xl border-2 border-gray-300 flex flex-col justify-between shrink-0"
+                className="bg-white text-black shadow-2xl border-2 border-gray-300 flex flex-col justify-between shrink-0"
                 style={{
                   width: '4in',
                   height: '6in',
@@ -13703,7 +13705,8 @@ export default function Dashboard({ initialTab }: { initialTab?: any } = {}) {
                   padding: '0.22in',
                   boxSizing: 'border-box',
                   position: 'relative',
-                  backgroundColor: '#ffffff'
+                  backgroundColor: '#ffffff',
+                  fontFamily: SHIPPING_LABEL_FONT_FAMILY
                 }}
               >
                 {/* TOP SECTION: Recipient & Brand Logo */}
@@ -13713,15 +13716,15 @@ export default function Dashboard({ initialTab }: { initialTab?: any } = {}) {
                       <div className="inline-block bg-black text-white text-[9px] font-black uppercase tracking-widest px-2 py-0.5 rounded mb-1.5">
                         STANDARD SHIPPING
                       </div>
-                      <p className="font-extrabold text-[12px] uppercase text-gray-500 tracking-wider">Shipping To:</p>
-                      <p className="text-[15px] font-black text-black tracking-wide break-words max-w-[210px] leading-tight mt-0.5">
+                      <p className="font-black text-[12px] uppercase text-black tracking-[0.08em]">Shipping To:</p>
+                      <p className="text-[16px] font-black text-black tracking-wide break-words max-w-[210px] leading-tight mt-0.5">
                         {shippingOrder.shippingName && String(shippingOrder.shippingName).trim() !== "" ? shippingOrder.shippingName : shippingOrder.name}
                       </p>
-                      <p className="text-[13px] font-extrabold mt-1 text-black">
+                      <p className="text-[14px] font-black mt-1 text-black">
                         📞 {formatPhoneNumber(shippingOrder.phone)}
                       </p>
                       {shippingOrder.address && String(shippingOrder.address).trim() !== "" && (
-                        <p className="text-[11px] font-semibold mt-1 text-gray-800 break-words max-w-[210px] leading-snug">
+                        <p className="text-[12px] font-bold mt-1 text-black break-words max-w-[210px] leading-snug">
                           {shippingOrder.address}
                         </p>
                       )}
@@ -13779,24 +13782,47 @@ export default function Dashboard({ initialTab }: { initialTab?: any } = {}) {
                   {(() => {
                     const senderDetails = getShippingSenderDetails(shippingOrder.orderType);
                     return (
-                      <div className="pt-2 text-[11px] leading-tight space-y-0.5">
-                        <p className="font-black text-[10px] uppercase text-gray-500 tracking-wider">Sender Details (From):</p>
-                        <p className="font-black text-black text-xs">{senderDetails.senderName}</p>
-                        <p className="font-semibold text-gray-800 leading-snug">
+                      <div className="pt-2.5 text-[12px] leading-snug space-y-0.5">
+                        <p className="font-black text-[12px] uppercase text-black tracking-[0.08em]">Sender Details (From):</p>
+                        <p className="font-black text-black text-[14px] pt-0.5">{senderDetails.senderName}</p>
+                        <p className="font-bold text-black text-[12px] leading-snug">
                           No.2/35 ayyavupuram, 57th st street, West k.k.nagar, near pondicherry guest house
                         </p>
-                        <p className="font-semibold text-gray-800">Chennai City South, TAMIL NADU - 600078</p>
-                        <p className="font-bold text-black mt-0.5">Phone: {senderDetails.senderPhone}</p>
+                        <p className="font-bold text-black text-[12px]">Chennai City South, TAMIL NADU - 600078</p>
+                        <p className="font-black text-black text-[12.5px] pt-0.5">Phone: {senderDetails.senderPhone}</p>
                       </div>
                     );
                   })()}
                 </div>
 
-                {/* BOTTOM FOOTER OF LABEL */}
-                <div className="border-t border-dashed border-gray-400 pt-1.5 flex justify-between items-center text-[9px] font-black text-gray-500 uppercase tracking-wider">
-                  <span>FRAGILE • HANDLE WITH CARE</span>
-                  <span>STANDARD 4×6"</span>
-                </div>
+                {/* BOTTOM THANK-YOU, INSTAGRAM & FOOTER OF LABEL */}
+                {(() => {
+                  const footerBranding = getShippingFooterBranding(shippingOrder.orderType);
+                  return (
+                    <div className="w-full">
+                      <div className="text-center pb-2">
+                        <p className="flex items-center justify-center gap-1.5 text-[13px] font-black text-black leading-tight tracking-[0.01em]">
+                          <svg className="shrink-0" width="14" height="14" viewBox="0 0 24 24" fill="#000000" aria-hidden="true">
+                            <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
+                          </svg>
+                          <span>{footerBranding.thankYouText}</span>
+                        </p>
+                        <p className="flex items-center justify-center gap-1.5 text-[13.5px] font-black text-black leading-tight mt-1 tracking-[0.01em]">
+                          <svg className="shrink-0" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#000000" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <rect x="2.5" y="2.5" width="19" height="19" rx="5" ry="5" />
+                            <circle cx="12" cy="12" r="4.2" />
+                            <circle cx="17.5" cy="6.5" r="1.2" fill="#000000" stroke="none" />
+                          </svg>
+                          <span>Instagram: {footerBranding.instagramHandle}</span>
+                        </p>
+                      </div>
+                      <div className="border-t-2 border-dashed border-black pt-2 flex justify-between items-center text-[11px] font-black text-black uppercase tracking-[0.08em]">
+                        <span>FRAGILE • HANDLE WITH CARE</span>
+                        <span>STANDARD 4×6"</span>
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
 
             </div>

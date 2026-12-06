@@ -1,10 +1,12 @@
 import { afterEach, describe, it, expect, vi } from 'vitest';
 import {
+  SHIPPING_LABEL_FONT_FAMILY,
   SHIPPING_PRINT_IFRAME_ID,
   buildBarcodeUrl,
   buildShippingLabelsPrintHtml,
   cleanupShippingPrintFrame,
   escapeHtml,
+  getShippingFooterBranding,
   getShippingSenderDetails,
   mapOrderToShippingLabelData,
   printShippingLabels,
@@ -50,6 +52,65 @@ describe('getShippingSenderDetails', () => {
     expect(getShippingSenderDetails('Corporate')).toEqual({
       senderName: 'Corporate',
       senderPhone: '8220638753 / 9363438753',
+    });
+  });
+});
+
+describe('getShippingFooterBranding', () => {
+  it('returns Sabi Return Gifts thank-you text and @sabi_return_gifts for Sabi or empty/undefined order types', () => {
+    const expected = {
+      brandName: 'Sabi Return Gifts',
+      thankYouText: 'Thank you for choosing Sabi Return Gifts!',
+      instagramHandle: '@sabi_return_gifts',
+    };
+
+    expect(getShippingFooterBranding('Sabi')).toEqual(expected);
+    expect(getShippingFooterBranding('sabi')).toEqual(expected);
+    expect(getShippingFooterBranding('')).toEqual(expected);
+    expect(getShippingFooterBranding(undefined)).toEqual(expected);
+  });
+
+  it('returns Choco Wrapz thank-you text and @choco.wrapz for Choco Wrapz and typo/alias variants', () => {
+    const expected = {
+      brandName: 'Choco Wrapz',
+      thankYouText: 'Thank you for choosing Choco Wrapz!',
+      instagramHandle: '@choco.wrapz',
+    };
+
+    expect(getShippingFooterBranding('Choco Wrapz')).toEqual(expected);
+    expect(getShippingFooterBranding('Choco Wraoz')).toEqual(expected);
+    expect(getShippingFooterBranding('chocowrapz')).toEqual(expected);
+    expect(getShippingFooterBranding('Choc Wraps')).toEqual(expected);
+  });
+
+  it('returns Thaaru thank-you text and @gifts_by_thaaru for Thaaru and Subtaru', () => {
+    const expected = {
+      brandName: 'Thaaru',
+      thankYouText: 'Thank you for choosing Thaaru!',
+      instagramHandle: '@gifts_by_thaaru',
+    };
+
+    expect(getShippingFooterBranding('Thaaru')).toEqual(expected);
+    expect(getShippingFooterBranding('Subtaru')).toEqual(expected);
+  });
+
+  it('returns Custom2snap thank-you text and @snap2custom_giftz for Custom2snap and Snap2Custom variants', () => {
+    const expected = {
+      brandName: 'Custom2snap',
+      thankYouText: 'Thank you for choosing Custom2snap!',
+      instagramHandle: '@snap2custom_giftz',
+    };
+
+    expect(getShippingFooterBranding('Custom2snap')).toEqual(expected);
+    expect(getShippingFooterBranding('custom2snap')).toEqual(expected);
+    expect(getShippingFooterBranding('Snap2Custom')).toEqual(expected);
+  });
+
+  it('falls back to the custom brand name and @sabi_return_gifts for other custom order types', () => {
+    expect(getShippingFooterBranding('Corporate')).toEqual({
+      brandName: 'Corporate',
+      thankYouText: 'Thank you for choosing Corporate!',
+      instagramHandle: '@sabi_return_gifts',
     });
   });
 });
@@ -196,6 +257,109 @@ describe('buildShippingLabelsPrintHtml', () => {
     expect(html).toContain('O&#39;Brien &quot;VIP&quot;');
     expect(html).toContain('No. 5 &lt;Main&gt; &amp; &quot;Cross&quot;');
     expect(html).toContain('Dark &amp; White &lt;Choc&gt;');
+  });
+
+  it('applies bold black professional courier typography to Shipping To, Sender Details, and footer', () => {
+    const html = buildShippingLabelsPrintHtml(
+      [
+        {
+          serial: 'SR735',
+          recipientName: 'Somu. T',
+          customerName: 'Dhanu',
+          phone: '6369661955',
+          address: 'Seelanaicken patti Dharan hospital Salem 636201',
+          item: '240rs Dairymilk',
+          qty: 1,
+          orderType: 'Sabi',
+        },
+      ],
+      { logoSrc: 'data:image/png;base64,LOGO' }
+    );
+
+    expect(html).toContain(`font-family: ${SHIPPING_LABEL_FONT_FAMILY};`);
+    expect(html).toMatch(/\.shipping-to-label\s*\{[^}]*font-weight:\s*900;[^}]*color:\s*#000000;/s);
+    expect(html).toMatch(/\.recipient-address\s*\{[^}]*font-weight:\s*700;[^}]*color:\s*#000000;/s);
+    expect(html).toMatch(/\.sender-heading\s*\{[^}]*font-weight:\s*900;[^}]*color:\s*#000000;/s);
+    expect(html).toMatch(/\.sender-address\s*\{[^}]*font-weight:\s*700;[^}]*color:\s*#000000;/s);
+    expect(html).toMatch(/\.sender-city\s*\{[^}]*font-weight:\s*700;[^}]*color:\s*#000000;/s);
+    expect(html).toMatch(/\.sender-phone\s*\{[^}]*font-weight:\s*900;[^}]*color:\s*#000000;/s);
+    expect(html).toMatch(
+      /\.thank-you-line\s*\{[^}]*font-size:\s*13px;[^}]*font-weight:\s*900;[^}]*color:\s*#000000;/s
+    );
+    expect(html).toMatch(
+      /\.instagram-line\s*\{[^}]*font-size:\s*13\.5px;[^}]*font-weight:\s*900;[^}]*color:\s*#000000;/s
+    );
+    expect(html).toMatch(
+      /\.label-footer\s*\{[^}]*border-top:\s*2px dashed #000000;[^}]*font-size:\s*11px;[^}]*font-weight:\s*900;[^}]*color:\s*#000000;/s
+    );
+  });
+
+  it('renders bold thank-you + heart icon and Instagram handle + Instagram icon per brand', () => {
+    const html = buildShippingLabelsPrintHtml(
+      [
+        {
+          serial: 'SR801',
+          recipientName: 'Sabi Client',
+          customerName: 'Sabi Client',
+          phone: '9876543210',
+          address: 'Chennai',
+          item: 'Gift A',
+          qty: 10,
+          orderType: 'Sabi',
+        },
+        {
+          serial: 'SR802',
+          recipientName: 'Choco Client',
+          customerName: 'Choco Client',
+          phone: '9876543211',
+          address: 'Madurai',
+          item: 'Gift B',
+          qty: 20,
+          orderType: 'Choco Wrapz',
+        },
+        {
+          serial: 'SR803',
+          recipientName: 'Thaaru Client',
+          customerName: 'Thaaru Client',
+          phone: '9876543212',
+          address: 'Salem',
+          item: 'Gift C',
+          qty: 30,
+          orderType: 'Thaaru',
+        },
+        {
+          serial: 'SR804',
+          recipientName: 'Custom Client',
+          customerName: 'Custom Client',
+          phone: '9876543213',
+          address: 'Coimbatore',
+          item: 'Gift D',
+          qty: 40,
+          orderType: 'Custom2snap',
+        },
+      ],
+      { logoSrc: 'data:image/png;base64,LOGO' }
+    );
+
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const pages = doc.querySelectorAll('.shipping-label-page');
+    expect(pages).toHaveLength(4);
+
+    const expected = [
+      ['Thank you for choosing Sabi Return Gifts!', 'Instagram: @sabi_return_gifts'],
+      ['Thank you for choosing Choco Wrapz!', 'Instagram: @choco.wrapz'],
+      ['Thank you for choosing Thaaru!', 'Instagram: @gifts_by_thaaru'],
+      ['Thank you for choosing Custom2snap!', 'Instagram: @snap2custom_giftz'],
+    ];
+
+    pages.forEach((page, idx) => {
+      const thankYou = page.querySelector('.thank-you-line');
+      const instagram = page.querySelector('.instagram-line');
+      expect(thankYou?.querySelector('svg.heart-icon')).not.toBeNull();
+      expect(thankYou?.textContent?.trim()).toBe(expected[idx][0]);
+      expect(instagram?.querySelector('svg.instagram-icon')).not.toBeNull();
+      expect(instagram?.textContent?.trim()).toBe(expected[idx][1]);
+    });
   });
 });
 
