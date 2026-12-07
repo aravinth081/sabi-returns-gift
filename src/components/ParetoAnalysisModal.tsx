@@ -115,7 +115,7 @@ export const ParetoAnalysisModal: React.FC<ParetoAnalysisModalProps> = ({
     set.add(String(currentSystemYear + 1));
     set.add('2027'); // Explicitly guaranteed year support for 2027
     orders.forEach(o => {
-      const dt = parseToYYYYMMDD(o.deliveryDate || o.orderDate || o.functionDate);
+      const dt = parseToYYYYMMDD(o.dispatchDate || o.deliveryDate || o.orderDate || o.functionDate);
       if (dt) {
         const y = dt.split('-')[0];
         if (y && y.length === 4) set.add(y);
@@ -333,7 +333,7 @@ export const ParetoAnalysisModal: React.FC<ParetoAnalysisModalProps> = ({
     if (dateType === 'Order Date') return parseToYYYYMMDD(order.orderDate);
     if (dateType === 'Function Date') return parseToYYYYMMDD(order.functionDate);
     // Dispatch Date
-    return parseToYYYYMMDD(order.deliveryDate || order.functionDate || order.orderDate);
+    return parseToYYYYMMDD(order.dispatchDate || order.deliveryDate || order.functionDate || order.orderDate);
   };
 
   // 1. FILTERED ORDERS for the active range, role, and order type

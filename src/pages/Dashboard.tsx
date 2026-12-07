@@ -18,8 +18,10 @@ import { getNextSequentialOrderId } from "@/lib/concurrency";
 // -----------------------------------------------
 import {
   calculateDateWiseInventory,
+  calculateStockRequirementTimeline,
   prepareDispatchDeduction,
   prepareDispatchReversal,
+  resolveDeliveryStatusTransition,
   validateDispatchStock,
   getDateWiseDispatchDetails,
   DateDispatchSummary,
@@ -27,6 +29,7 @@ import {
   getOrderDispatchDate,
   getOrderChocolateItems,
   getTodayKolkata,
+  formatStandardDateForDisplay,
   parseDateToStandard,
   isDateFuture,
   isDateToday,
@@ -353,6 +356,15 @@ const formatToDisplayDate = (dateStr: any) => {
   }
   return String(dateStr);
 };
+
+export const getOrderRawDispatchDate = (order: any): string =>
+  order?.dispatchDate || order?.deliveryDate || order?.functionDate || order?.orderDate || "";
+
+export const getOrderDisplayDispatchDate = (order: any): string =>
+  formatToDisplayDate(getOrderRawDispatchDate(order)) || "-";
+
+export const matchesOrderIdentity = (order: any, id: any, fireId?: string): boolean =>
+  fireId && order?.fireId ? order.fireId === fireId : order?.id === id;
 
 const renderScreenshotLocation = (order: any) => {
   const rawLoc = String(order.location || '').trim();
@@ -1761,7 +1773,7 @@ export default function Dashboard({ initialTab }: { initialTab?: any } = {}) {
 
   const [regData, setRegData] = useState({ name: "", username: "", password: "" });
   const [showApprovalPanel, setShowApprovalPanel] = useState(false);
-  const [openActionId, setOpenActionId] = useState<number | null>(null);
+  const [openActionId, setOpenActionId] = useState<string | number | null>(null);
 
   // Global listener: Close 3-dot action menu when clicking ANYWHERE outside
   useEffect(() => {
@@ -2371,7 +2383,7 @@ export default function Dashboard({ initialTab }: { initialTab?: any } = {}) {
     yearSet.add(String(currentYear - 1));
     yearSet.add(String(currentYear + 1));
     orders.forEach(o => {
-      const dStr = parseDateToYYYYMMDD(o.deliveryDate || o.orderDate || o.functionDate);
+      const dStr = parseDateToYYYYMMDD(getOrderRawDispatchDate(o));
       if (dStr && dStr.length >= 4) {
         const y = dStr.substring(0, 4);
         if (/^\d{4}$/.test(y)) yearSet.add(y);
@@ -2565,7 +2577,7 @@ export default function Dashboard({ initialTab }: { initialTab?: any } = {}) {
         : true;
       if (!invMatch) return sum;
 
-      const targetDateStr = parseDateToYYYYMMDD(order.deliveryDate || order.functionDate || order.orderDate);
+      const targetDateStr = parseDateToYYYYMMDD(getOrderRawDispatchDate(order));
       if (!targetDateStr) return sum;
       if (targetDateStr.startsWith(targetMonthKey)) {
         const counts = String(order.count || 0).split(',').map(c => Number(c.trim()) || 0);
@@ -2644,7 +2656,7 @@ export default function Dashboard({ initialTab }: { initialTab?: any } = {}) {
     set.add(String(curY + 1));
     set.add('2027');
     orders.forEach(o => {
-      const dt = parseDateToYYYYMMDD(o.deliveryDate || o.orderDate || o.functionDate);
+      const dt = parseDateToYYYYMMDD(getOrderRawDispatchDate(o));
       if (dt) {
         const y = dt.split('-')[0];
         if (y && y.length === 4) set.add(y);
@@ -2877,7 +2889,7 @@ export default function Dashboard({ initialTab }: { initialTab?: any } = {}) {
     orders.forEach(order => {
       if (order.status === 'Cancelled') return;
       if (reportInventoryFilter && reportInventoryFilter !== 'All' && (order.inventory || 'Inventory 1').toLowerCase() !== reportInventoryFilter.toLowerCase()) return;
-      const targetDateStr = parseDateToYYYYMMDD(order.deliveryDate || order.functionDate || order.orderDate);
+      const targetDateStr = parseDateToYYYYMMDD(getOrderRawDispatchDate(order));
       if (!targetDateStr) return;
 
       const dateObj = new Date(targetDateStr);
@@ -3394,7 +3406,7 @@ export default function Dashboard({ initialTab }: { initialTab?: any } = {}) {
     orders.forEach(order => {
       if (order.orderStatus === 'cancelled') return;
 
-      const orderDateStr = parseDateToYYYYMMDD(order.deliveryDate || order.orderDate);
+      const orderDateStr = parseDateToYYYYMMDD(order.dispatchDate || order.deliveryDate || order.orderDate);
       if (salesTrackerFrom || salesTrackerTo) {
         if (!orderDateStr) return;
         const oTime = new Date(orderDateStr).getTime();
@@ -3479,7 +3491,7 @@ export default function Dashboard({ initialTab }: { initialTab?: any } = {}) {
         if (curRevenueDateType === 'Serial No') targetDateStr = parseDateToYYYYMMDD(order.orderDate);
         else if (curRevenueDateType === 'Order Date') targetDateStr = parseDateToYYYYMMDD(order.orderDate);
         else if (curRevenueDateType === 'Function Date') targetDateStr = parseDateToYYYYMMDD(order.functionDate);
-        else targetDateStr = parseDateToYYYYMMDD(order.deliveryDate || order.functionDate || order.orderDate);
+        else targetDateStr = parseDateToYYYYMMDD(getOrderRawDispatchDate(order));
 
         if (targetDateStr) {
           const orderTime = new Date(targetDateStr).getTime();
@@ -3499,7 +3511,7 @@ export default function Dashboard({ initialTab }: { initialTab?: any } = {}) {
 
       let tDelDateMatch = true;
       if (curDeliveryDates.length > 0) {
-        const orderDDate = parseDateToYYYYMMDD(order.deliveryDate || order.functionDate || order.orderDate);
+        const orderDDate = parseDateToYYYYMMDD(getOrderRawDispatchDate(order));
         tDelDateMatch = curDeliveryDates.includes(orderDDate);
       }
 
@@ -3698,7 +3710,7 @@ export default function Dashboard({ initialTab }: { initialTab?: any } = {}) {
         let targetDateStr = "";
         if (currentAdminDateType === 'Order Date') targetDateStr = parseDateToYYYYMMDD(order.orderDate);
         else if (currentAdminDateType === 'Function Date') targetDateStr = parseDateToYYYYMMDD(order.functionDate);
-        else targetDateStr = parseDateToYYYYMMDD(order.deliveryDate);
+        else targetDateStr = parseDateToYYYYMMDD(order.dispatchDate || order.deliveryDate);
 
         if (!targetDateStr) return false;
 
@@ -3713,7 +3725,7 @@ export default function Dashboard({ initialTab }: { initialTab?: any } = {}) {
 
     const rows = baseOrders.map(order => {
       const serialNo = getSerial(order.id);
-      const deliveryDate = formatToDisplayDate(order.deliveryDate || order.functionDate || order.orderDate) || "-";
+      const deliveryDate = getOrderDisplayDispatchDate(order);
       const chocolateName = order.chocolate || "N/A";
 
       let overrideCount: number | undefined = undefined;
@@ -3755,7 +3767,7 @@ export default function Dashboard({ initialTab }: { initialTab?: any } = {}) {
         let targetDateStr = "";
         if (currentAdminDateType === 'Order Date') targetDateStr = parseDateToYYYYMMDD(order.orderDate);
         else if (currentAdminDateType === 'Function Date') targetDateStr = parseDateToYYYYMMDD(order.functionDate);
-        else targetDateStr = parseDateToYYYYMMDD(order.deliveryDate);
+        else targetDateStr = parseDateToYYYYMMDD(order.dispatchDate || order.deliveryDate);
 
         if (!targetDateStr) return false;
 
@@ -3852,8 +3864,8 @@ export default function Dashboard({ initialTab }: { initialTab?: any } = {}) {
           return sortConfig.direction === 'asc' ? dateA - dateB : dateB - dateA;
         }
         if (sortConfig.key === 'deliveryDate') {
-          const dateA = new Date(parseDateToYYYYMMDD(a.deliveryDate || a.functionDate || a.orderDate) || 0).getTime();
-          const dateB = new Date(parseDateToYYYYMMDD(b.deliveryDate || b.functionDate || b.orderDate) || 0).getTime();
+          const dateA = new Date(parseDateToYYYYMMDD(getOrderRawDispatchDate(a)) || 0).getTime();
+          const dateB = new Date(parseDateToYYYYMMDD(getOrderRawDispatchDate(b)) || 0).getTime();
           return sortConfig.direction === 'asc' ? dateA - dateB : dateB - dateA;
         }
         return 0;
@@ -3885,7 +3897,7 @@ export default function Dashboard({ initialTab }: { initialTab?: any } = {}) {
 
     if (reportDateRange.start || reportDateRange.end) {
       filtered = filtered.filter(order => {
-        const orderDateStr = parseDateToYYYYMMDD(order.deliveryDate);
+        const orderDateStr = parseDateToYYYYMMDD(order.dispatchDate || order.deliveryDate);
         const orderTime = orderDateStr ? new Date(orderDateStr).getTime() : 0;
         const startTime = reportDateRange.start ? new Date(reportDateRange.start).getTime() : 0;
         const endTime = reportDateRange.end ? new Date(reportDateRange.end).getTime() : Infinity;
@@ -4085,22 +4097,24 @@ export default function Dashboard({ initialTab }: { initialTab?: any } = {}) {
 
   const handleDiscountUpdate = async (id: number, fireId: string, value: string) => {
     const numValue = Number(value) || 0;
-    const orderToUpdate = orders.find(o => o.id === id);
+    const orderToUpdate = orders.find(o => matchesOrderIdentity(o, id, fireId));
     if (!orderToUpdate) return;
+    const targetFireId = fireId || orderToUpdate.fireId;
 
     const updatedOrder = { ...orderToUpdate, discount: numValue };
     const priceData = calculatePriceInfo(updatedOrder.chocolate, updatedOrder.count, updatedOrder.discount, updatedOrder.isDeliveryFree, updatedOrder.paymentStatus, updatedOrder.category, customPricesMap, updatedOrder.manualDeliveryFee, updatedOrder.orderStatus, managedChocPricesMap, updatedOrder.pricingType, updatedOrder.manualProductPrice);
 
-    setOrders(prev => prev.map(o => o.id === id ? { ...o, discount: numValue, totalOrderPrice: priceData.fullTotalPrice, itemSubtotal: priceData.fullChocolatePrice, calculatedDeliveryFee: priceData.fullDeliveryCharge } : o));
-    if (fireId) {
-      try { await updateDoc(doc(db, "orders", fireId), { discount: numValue, totalOrderPrice: priceData.fullTotalPrice, itemSubtotal: priceData.fullChocolatePrice, calculatedDeliveryFee: priceData.fullDeliveryCharge }); } catch (e) { }
+    setOrders(prev => prev.map(o => matchesOrderIdentity(o, id, fireId) ? { ...o, discount: numValue, totalOrderPrice: priceData.fullTotalPrice, itemSubtotal: priceData.fullChocolatePrice, calculatedDeliveryFee: priceData.fullDeliveryCharge } : o));
+    if (targetFireId) {
+      try { await updateDoc(doc(db, "orders", targetFireId), { discount: numValue, totalOrderPrice: priceData.fullTotalPrice, itemSubtotal: priceData.fullChocolatePrice, calculatedDeliveryFee: priceData.fullDeliveryCharge }); } catch (e) { }
     }
   };
 
   const handleAdvanceUpdate = async (id: number, fireId: string, value: string) => {
     const numValue = Number(value) || 0;
-    const orderToUpdate = orders.find(o => o.id === id);
+    const orderToUpdate = orders.find(o => matchesOrderIdentity(o, id, fireId));
     if (!orderToUpdate) return;
+    const targetFireId = fireId || orderToUpdate.fireId;
 
     // Use current order data to calculate fullTotalPrice
     const priceData = calculatePriceInfo(orderToUpdate.chocolate, orderToUpdate.count, orderToUpdate.discount, orderToUpdate.isDeliveryFree, orderToUpdate.paymentStatus, orderToUpdate.category, customPricesMap, orderToUpdate.manualDeliveryFee, orderToUpdate.orderStatus, managedChocPricesMap, orderToUpdate.pricingType, orderToUpdate.manualProductPrice);
@@ -4116,34 +4130,61 @@ export default function Dashboard({ initialTab }: { initialTab?: any } = {}) {
     // Recalculate priceData with new payment status if it affects calculations (though fullTotalPrice usually doesn't)
     const finalPriceData = calculatePriceInfo(updatedOrder.chocolate, updatedOrder.count, updatedOrder.discount, updatedOrder.isDeliveryFree, updatedOrder.paymentStatus, updatedOrder.category, customPricesMap, updatedOrder.manualDeliveryFee, updatedOrder.orderStatus, managedChocPricesMap, updatedOrder.pricingType, updatedOrder.manualProductPrice);
 
-    setOrders(prev => prev.map(o => o.id === id ? { ...o, advanceAmount: numValue, paymentStatus: newPaymentStatus, totalOrderPrice: finalPriceData.fullTotalPrice, itemSubtotal: finalPriceData.fullChocolatePrice, calculatedDeliveryFee: finalPriceData.fullDeliveryCharge } : o));
-    if (fireId) {
-      try { await updateDoc(doc(db, "orders", fireId), { advanceAmount: numValue, paymentStatus: newPaymentStatus, totalOrderPrice: finalPriceData.fullTotalPrice, itemSubtotal: finalPriceData.fullChocolatePrice, calculatedDeliveryFee: finalPriceData.fullDeliveryCharge }); } catch (e) { }
+    setOrders(prev => prev.map(o => matchesOrderIdentity(o, id, fireId) ? { ...o, advanceAmount: numValue, paymentStatus: newPaymentStatus, totalOrderPrice: finalPriceData.fullTotalPrice, itemSubtotal: finalPriceData.fullChocolatePrice, calculatedDeliveryFee: finalPriceData.fullDeliveryCharge } : o));
+    if (targetFireId) {
+      try { await updateDoc(doc(db, "orders", targetFireId), { advanceAmount: numValue, paymentStatus: newPaymentStatus, totalOrderPrice: finalPriceData.fullTotalPrice, itemSubtotal: finalPriceData.fullChocolatePrice, calculatedDeliveryFee: finalPriceData.fullDeliveryCharge }); } catch (e) { }
     }
   };
 
   const handlePaymentStatusUpdate = async (id: any, fireId: string, newPaymentStatus: string) => {
-    const orderToUpdate = orders.find(o => o.id === id);
+    const orderToUpdate = orders.find(o => matchesOrderIdentity(o, id, fireId));
     if (!orderToUpdate) return;
+    const targetFireId = fireId || orderToUpdate.fireId;
 
     const updatedOrder = { ...orderToUpdate, paymentStatus: newPaymentStatus };
     const priceData = calculatePriceInfo(updatedOrder.chocolate, updatedOrder.count, updatedOrder.discount, updatedOrder.isDeliveryFree, updatedOrder.paymentStatus, updatedOrder.category, customPricesMap, updatedOrder.manualDeliveryFee, updatedOrder.orderStatus, managedChocPricesMap, updatedOrder.pricingType, updatedOrder.manualProductPrice);
 
-    setOrders(prev => prev.map(o => o.id === id ? { ...o, paymentStatus: newPaymentStatus, totalOrderPrice: priceData.fullTotalPrice, itemSubtotal: priceData.fullChocolatePrice, calculatedDeliveryFee: priceData.fullDeliveryCharge } : o));
-    if (fireId) {
-      try { await updateDoc(doc(db, "orders", fireId), { paymentStatus: newPaymentStatus, totalOrderPrice: priceData.fullTotalPrice, itemSubtotal: priceData.fullChocolatePrice, calculatedDeliveryFee: priceData.fullDeliveryCharge }); } catch (e) { }
+    setOrders(prev => prev.map(o => matchesOrderIdentity(o, id, fireId) ? { ...o, paymentStatus: newPaymentStatus, totalOrderPrice: priceData.fullTotalPrice, itemSubtotal: priceData.fullChocolatePrice, calculatedDeliveryFee: priceData.fullDeliveryCharge } : o));
+    if (targetFireId) {
+      try { await updateDoc(doc(db, "orders", targetFireId), { paymentStatus: newPaymentStatus, totalOrderPrice: priceData.fullTotalPrice, itemSubtotal: priceData.fullChocolatePrice, calculatedDeliveryFee: priceData.fullDeliveryCharge }); } catch (e) { }
     }
   };
 
   const handleDeliveryStatusUpdate = async (id: any, fireId: string, newStatus: string) => {
-    const orderToUpdate = orders.find(o => o.id === id);
+    const orderToUpdate = orders.find(o => matchesOrderIdentity(o, id, fireId));
     if (!orderToUpdate) return;
 
-    const isBecomingDispatched = newStatus === 'Delivered' || newStatus === 'Dispatched';
-    const wasDispatched = orderToUpdate.status === 'Delivered' || orderToUpdate.status === 'Dispatched';
+    const targetFireId = fireId || orderToUpdate.fireId;
+    const transition = resolveDeliveryStatusTransition(
+      orderToUpdate,
+      newStatus,
+      inventoryTransactions,
+      todayKolkataDate
+    );
 
-    // 1. If transitioning to Delivered / Dispatched: validate date & stock, prepare atomic transaction
-    if (isBecomingDispatched && !wasDispatched) {
+    const buildPriceFields = (ord: any) =>
+      calculatePriceInfo(
+        ord.chocolate,
+        ord.count,
+        ord.discount,
+        ord.isDeliveryFree,
+        ord.paymentStatus,
+        ord.category,
+        customPricesMap,
+        ord.manualDeliveryFee,
+        ord.orderStatus,
+        managedChocPricesMap,
+        ord.pricingType,
+        ord.manualProductPrice
+      );
+
+    if (transition.action === 'block_cancelled') {
+      toast.error(`Cannot dispatch cancelled order #${orderToUpdate.id || orderToUpdate.fireId}.`);
+      return;
+    }
+
+    // 1. Eligible today/past chocolate order -> validate & commit atomic stock deduction
+    if (transition.action === 'deduct') {
       const prep = prepareDispatchDeduction(
         orderToUpdate,
         dateWiseInventorySummary,
@@ -4158,14 +4199,14 @@ export default function Dashboard({ initialTab }: { initialTab?: any } = {}) {
       }
 
       const updatedOrder = { ...orderToUpdate, status: newStatus, stockDeductionStatus: 'Deducted' };
-      const priceData = calculatePriceInfo(updatedOrder.chocolate, updatedOrder.count, updatedOrder.discount, updatedOrder.isDeliveryFree, updatedOrder.paymentStatus, updatedOrder.category, customPricesMap, updatedOrder.manualDeliveryFee, updatedOrder.orderStatus, managedChocPricesMap, updatedOrder.pricingType, updatedOrder.manualProductPrice);
+      const priceData = buildPriceFields(updatedOrder);
 
-      setOrders(prev => prev.map(o => o.id === id ? { ...o, status: newStatus, stockDeductionStatus: 'Deducted', totalOrderPrice: priceData.fullTotalPrice, itemSubtotal: priceData.fullChocolatePrice, calculatedDeliveryFee: priceData.fullDeliveryCharge } : o));
+      setOrders(prev => prev.map(o => matchesOrderIdentity(o, id, fireId) ? { ...o, status: newStatus, stockDeductionStatus: 'Deducted', totalOrderPrice: priceData.fullTotalPrice, itemSubtotal: priceData.fullChocolatePrice, calculatedDeliveryFee: priceData.fullDeliveryCharge } : o));
 
-      if (fireId) {
+      if (targetFireId) {
         try {
           const batch = writeBatch(db);
-          batch.update(doc(db, "orders", fireId), {
+          batch.update(doc(db, "orders", targetFireId), {
             status: newStatus,
             stockDeductionStatus: 'Deducted',
             totalOrderPrice: priceData.fullTotalPrice,
@@ -4189,8 +4230,58 @@ export default function Dashboard({ initialTab }: { initialTab?: any } = {}) {
       return;
     }
 
-    // 2. If reverting from Delivered / Dispatched back to In Process or Pending: reverse stock deduction
-    if (!isBecomingDispatched && wasDispatched) {
+    // 2. Future dispatch chocolate order -> allow status update without premature stock deduction
+    if (transition.action === 'status_only_future') {
+      const updatedOrder = { ...orderToUpdate, status: newStatus, stockDeductionStatus: 'Pending' };
+      const priceData = buildPriceFields(updatedOrder);
+
+      setOrders(prev => prev.map(o => matchesOrderIdentity(o, id, fireId) ? { ...o, status: newStatus, stockDeductionStatus: 'Pending', totalOrderPrice: priceData.fullTotalPrice, itemSubtotal: priceData.fullChocolatePrice, calculatedDeliveryFee: priceData.fullDeliveryCharge } : o));
+
+      if (targetFireId) {
+        try {
+          await updateDoc(doc(db, "orders", targetFireId), {
+            status: newStatus,
+            stockDeductionStatus: 'Pending',
+            totalOrderPrice: priceData.fullTotalPrice,
+            itemSubtotal: priceData.fullChocolatePrice,
+            calculatedDeliveryFee: priceData.fullDeliveryCharge
+          });
+          const displayDispatch = formatStandardDateForDisplay(transition.dispatchDate, todayKolkataDate);
+          toast.success(`Order #${orderToUpdate.id || ''} marked as ${newStatus}. Stock deduction remains scheduled for dispatch date (${displayDispatch}).`);
+        } catch (e: any) {
+          console.error("Failed to update delivery status for future dispatch:", e);
+          toast.error("Failed to update delivery status: " + (e?.message || e));
+        }
+      }
+      return;
+    }
+
+    // 3. Non-stock order (product / Self) -> update delivery status directly
+    if (transition.action === 'status_only_non_stock') {
+      const updatedOrder = { ...orderToUpdate, status: newStatus };
+      const priceData = buildPriceFields(updatedOrder);
+
+      setOrders(prev => prev.map(o => matchesOrderIdentity(o, id, fireId) ? { ...o, status: newStatus, totalOrderPrice: priceData.fullTotalPrice, itemSubtotal: priceData.fullChocolatePrice, calculatedDeliveryFee: priceData.fullDeliveryCharge } : o));
+
+      if (targetFireId) {
+        try {
+          await updateDoc(doc(db, "orders", targetFireId), {
+            status: newStatus,
+            totalOrderPrice: priceData.fullTotalPrice,
+            itemSubtotal: priceData.fullChocolatePrice,
+            calculatedDeliveryFee: priceData.fullDeliveryCharge
+          });
+          toast.success(`Order #${orderToUpdate.id || ''} marked as ${newStatus}.`);
+        } catch (e: any) {
+          console.error("Failed to update delivery status:", e);
+          toast.error("Failed to update delivery status: " + (e?.message || e));
+        }
+      }
+      return;
+    }
+
+    // 4. Reverting previously deducted dispatch back to In Process -> reverse stock deduction
+    if (transition.action === 'reverse_deduction') {
       const revPrep = prepareDispatchReversal(
         orderToUpdate,
         dateWiseInventorySummary,
@@ -4199,14 +4290,14 @@ export default function Dashboard({ initialTab }: { initialTab?: any } = {}) {
       );
 
       const updatedOrder = { ...orderToUpdate, status: newStatus, stockDeductionStatus: 'Pending' };
-      const priceData = calculatePriceInfo(updatedOrder.chocolate, updatedOrder.count, updatedOrder.discount, updatedOrder.isDeliveryFree, updatedOrder.paymentStatus, updatedOrder.category, customPricesMap, updatedOrder.manualDeliveryFee, updatedOrder.orderStatus, managedChocPricesMap, updatedOrder.pricingType, updatedOrder.manualProductPrice);
+      const priceData = buildPriceFields(updatedOrder);
 
-      setOrders(prev => prev.map(o => o.id === id ? { ...o, status: newStatus, stockDeductionStatus: 'Pending', totalOrderPrice: priceData.fullTotalPrice, itemSubtotal: priceData.fullChocolatePrice, calculatedDeliveryFee: priceData.fullDeliveryCharge } : o));
+      setOrders(prev => prev.map(o => matchesOrderIdentity(o, id, fireId) ? { ...o, status: newStatus, stockDeductionStatus: 'Pending', totalOrderPrice: priceData.fullTotalPrice, itemSubtotal: priceData.fullChocolatePrice, calculatedDeliveryFee: priceData.fullDeliveryCharge } : o));
 
-      if (fireId) {
+      if (targetFireId) {
         try {
           const batch = writeBatch(db);
-          batch.update(doc(db, "orders", fireId), {
+          batch.update(doc(db, "orders", targetFireId), {
             status: newStatus,
             stockDeductionStatus: 'Pending',
             totalOrderPrice: priceData.fullTotalPrice,
@@ -4224,6 +4315,32 @@ export default function Dashboard({ initialTab }: { initialTab?: any } = {}) {
           toast.info(`Order #${orderToUpdate.id || ''} delivery status updated and stock deduction reversed.`);
         } catch (e: any) {
           console.error("Failed to reverse delivery status and stock:", e);
+          toast.error("Failed to reverse stock deduction: " + (e?.message || e));
+        }
+      }
+      return;
+    }
+
+    // 5. Reverting undeducted/future/non-stock Delivered order -> revert status cleanly without spurious reversal
+    if (transition.action === 'revert_status_only') {
+      const updatedOrder = { ...orderToUpdate, status: newStatus, stockDeductionStatus: 'Pending' };
+      const priceData = buildPriceFields(updatedOrder);
+
+      setOrders(prev => prev.map(o => matchesOrderIdentity(o, id, fireId) ? { ...o, status: newStatus, stockDeductionStatus: 'Pending', totalOrderPrice: priceData.fullTotalPrice, itemSubtotal: priceData.fullChocolatePrice, calculatedDeliveryFee: priceData.fullDeliveryCharge } : o));
+
+      if (targetFireId) {
+        try {
+          await updateDoc(doc(db, "orders", targetFireId), {
+            status: newStatus,
+            stockDeductionStatus: 'Pending',
+            totalOrderPrice: priceData.fullTotalPrice,
+            itemSubtotal: priceData.fullChocolatePrice,
+            calculatedDeliveryFee: priceData.fullDeliveryCharge
+          });
+          toast.info(`Order #${orderToUpdate.id || ''} delivery status updated to ${newStatus}.`);
+        } catch (e: any) {
+          console.error("Failed to update delivery status:", e);
+          toast.error("Failed to update delivery status: " + (e?.message || e));
         }
       }
       return;
@@ -4231,27 +4348,31 @@ export default function Dashboard({ initialTab }: { initialTab?: any } = {}) {
 
     // Standard delivery update
     const updatedOrder = { ...orderToUpdate, status: newStatus };
-    const priceData = calculatePriceInfo(updatedOrder.chocolate, updatedOrder.count, updatedOrder.discount, updatedOrder.isDeliveryFree, updatedOrder.paymentStatus, updatedOrder.category, customPricesMap, updatedOrder.manualDeliveryFee, updatedOrder.orderStatus, managedChocPricesMap, updatedOrder.pricingType, updatedOrder.manualProductPrice);
+    const priceData = buildPriceFields(updatedOrder);
 
-    setOrders(prev => prev.map(o => o.id === id ? { ...o, status: newStatus, totalOrderPrice: priceData.fullTotalPrice, itemSubtotal: priceData.fullChocolatePrice, calculatedDeliveryFee: priceData.fullDeliveryCharge } : o));
-    if (fireId) {
+    setOrders(prev => prev.map(o => matchesOrderIdentity(o, id, fireId) ? { ...o, status: newStatus, totalOrderPrice: priceData.fullTotalPrice, itemSubtotal: priceData.fullChocolatePrice, calculatedDeliveryFee: priceData.fullDeliveryCharge } : o));
+    if (targetFireId) {
       try {
-        await updateDoc(doc(db, "orders", fireId), {
+        await updateDoc(doc(db, "orders", targetFireId), {
           status: newStatus,
           totalOrderPrice: priceData.fullTotalPrice,
           itemSubtotal: priceData.fullChocolatePrice,
           calculatedDeliveryFee: priceData.fullDeliveryCharge
         });
-      } catch (e) {}
+      } catch (e: any) {
+        console.error("Failed to update delivery status:", e);
+        toast.error("Failed to update delivery status: " + (e?.message || e));
+      }
     }
   };
 
   const handleOrderStatusUpdate = async (id: any, fireId: string, newOrderStatus: string) => {
-    const orderToUpdate = orders.find(o => o.id === id);
+    const orderToUpdate = orders.find(o => matchesOrderIdentity(o, id, fireId));
     if (!orderToUpdate) return;
+    const targetFireId = fireId || orderToUpdate.fireId;
 
     // If order is cancelled and had stock deducted, reverse stock deduction
-    if (newOrderStatus === 'cancelled' && isOrderStockAlreadyDeducted(orderToUpdate, inventoryTransactions)) {
+    if (newOrderStatus === 'cancelled' && isOrderStockAlreadyDeducted(orderToUpdate, inventoryTransactions, todayKolkataDate)) {
       const revPrep = prepareDispatchReversal(
         orderToUpdate,
         dateWiseInventorySummary,
@@ -4262,12 +4383,12 @@ export default function Dashboard({ initialTab }: { initialTab?: any } = {}) {
       const updatedOrder = { ...orderToUpdate, orderStatus: newOrderStatus, stockDeductionStatus: 'Cancelled' };
       const priceData = calculatePriceInfo(updatedOrder.chocolate, updatedOrder.count, updatedOrder.discount, updatedOrder.isDeliveryFree, updatedOrder.paymentStatus, updatedOrder.category, customPricesMap, updatedOrder.manualDeliveryFee, updatedOrder.orderStatus, managedChocPricesMap, updatedOrder.pricingType, updatedOrder.manualProductPrice);
 
-      setOrders(prev => prev.map(o => o.id === id ? { ...o, orderStatus: newOrderStatus, stockDeductionStatus: 'Cancelled', totalOrderPrice: priceData.fullTotalPrice, itemSubtotal: priceData.fullChocolatePrice, calculatedDeliveryFee: priceData.fullDeliveryCharge } : o));
+      setOrders(prev => prev.map(o => matchesOrderIdentity(o, id, fireId) ? { ...o, orderStatus: newOrderStatus, stockDeductionStatus: 'Cancelled', totalOrderPrice: priceData.fullTotalPrice, itemSubtotal: priceData.fullChocolatePrice, calculatedDeliveryFee: priceData.fullDeliveryCharge } : o));
 
-      if (fireId) {
+      if (targetFireId) {
         try {
           const batch = writeBatch(db);
-          batch.update(doc(db, "orders", fireId), {
+          batch.update(doc(db, "orders", targetFireId), {
             orderStatus: newOrderStatus,
             stockDeductionStatus: 'Cancelled',
             totalOrderPrice: priceData.fullTotalPrice,
@@ -4293,10 +4414,10 @@ export default function Dashboard({ initialTab }: { initialTab?: any } = {}) {
     const updatedOrder = { ...orderToUpdate, orderStatus: newOrderStatus };
     const priceData = calculatePriceInfo(updatedOrder.chocolate, updatedOrder.count, updatedOrder.discount, updatedOrder.isDeliveryFree, updatedOrder.paymentStatus, updatedOrder.category, customPricesMap, updatedOrder.manualDeliveryFee, updatedOrder.orderStatus, managedChocPricesMap, updatedOrder.pricingType, updatedOrder.manualProductPrice);
 
-    setOrders(prev => prev.map(o => o.id === id ? { ...o, orderStatus: newOrderStatus, totalOrderPrice: priceData.fullTotalPrice, itemSubtotal: priceData.fullChocolatePrice, calculatedDeliveryFee: priceData.fullDeliveryCharge } : o));
-    if (fireId) {
+    setOrders(prev => prev.map(o => matchesOrderIdentity(o, id, fireId) ? { ...o, orderStatus: newOrderStatus, totalOrderPrice: priceData.fullTotalPrice, itemSubtotal: priceData.fullChocolatePrice, calculatedDeliveryFee: priceData.fullDeliveryCharge } : o));
+    if (targetFireId) {
       try {
-        await updateDoc(doc(db, "orders", fireId), {
+        await updateDoc(doc(db, "orders", targetFireId), {
           orderStatus: newOrderStatus,
           totalOrderPrice: priceData.fullTotalPrice,
           itemSubtotal: priceData.fullChocolatePrice,
@@ -4373,13 +4494,14 @@ export default function Dashboard({ initialTab }: { initialTab?: any } = {}) {
   };
 
   const handleOrderTypeUpdate = async (id: any, fireId: string, newOrderType: string) => {
-    const orderToUpdate = orders.find(o => o.id === id);
+    const orderToUpdate = orders.find(o => matchesOrderIdentity(o, id, fireId));
     if (!orderToUpdate) return;
+    const targetFireId = fireId || orderToUpdate.fireId;
 
-    setOrders(prev => prev.map(o => o.id === id ? { ...o, orderType: newOrderType } : o));
-    if (fireId) {
+    setOrders(prev => prev.map(o => matchesOrderIdentity(o, id, fireId) ? { ...o, orderType: newOrderType } : o));
+    if (targetFireId) {
       try {
-        await updateDoc(doc(db, "orders", fireId), { orderType: newOrderType });
+        await updateDoc(doc(db, "orders", targetFireId), { orderType: newOrderType });
       } catch (e) {
         console.error("Failed to update orderType:", e);
       }
@@ -4387,13 +4509,14 @@ export default function Dashboard({ initialTab }: { initialTab?: any } = {}) {
   };
 
   const handleRoleUpdate = async (id: any, fireId: string, newRole: string) => {
-    const orderToUpdate = orders.find(o => o.id === id);
+    const orderToUpdate = orders.find(o => matchesOrderIdentity(o, id, fireId));
     if (!orderToUpdate) return;
+    const targetFireId = fireId || orderToUpdate.fireId;
 
-    setOrders(prev => prev.map(o => o.id === id ? { ...o, role: newRole } : o));
-    if (fireId) {
+    setOrders(prev => prev.map(o => matchesOrderIdentity(o, id, fireId) ? { ...o, role: newRole } : o));
+    if (targetFireId) {
       try {
-        await updateDoc(doc(db, "orders", fireId), { role: newRole });
+        await updateDoc(doc(db, "orders", targetFireId), { role: newRole });
       } catch (e) {
         console.error("Failed to update role:", e);
       }
@@ -4630,9 +4753,9 @@ export default function Dashboard({ initialTab }: { initialTab?: any } = {}) {
     } catch (e) { console.error("logActivity error:", e); }
   };
 
-  const handleDeleteClick = async (id: any) => {
+  const handleDeleteClick = async (id: any, fireId?: string) => {
     if (window.confirm("Are you sure you want to delete this record?")) {
-      const order = orders.find(o => o.id === id);
+      const order = orders.find(o => matchesOrderIdentity(o, id, fireId));
       if (order) {
         try {
           const trashOrder = {
@@ -5038,7 +5161,7 @@ export default function Dashboard({ initialTab }: { initialTab?: any } = {}) {
     const rawAdvance = Number(formData.advanceAmount) || 0;
     const finalPaymentStatus = formData.paymentStatus || 'Pending';
 
-    const rawDispatchDate = formData.deliveryDate || (formData as any).dispatchDate;
+    const rawDispatchDate = formData.deliveryDate !== undefined ? formData.deliveryDate : ((formData as any).dispatchDate || "");
     const stdDispatchDate = parseDateToStandard(rawDispatchDate) || "";
     const displayDispatchDate = formatToDisplayDate(rawDispatchDate);
 
@@ -5049,7 +5172,7 @@ export default function Dashboard({ initialTab }: { initialTab?: any } = {}) {
       orderDate: formatToDisplayDate(formData.orderDate) || formatToDisplayDate(formData.functionDate) || displayDispatchDate || "",
       functionDate: formatToDisplayDate(formData.functionDate) || "",
       deliveryDate: displayDispatchDate || "",
-      dispatchDate: displayDispatchDate || stdDispatchDate,
+      dispatchDate: displayDispatchDate || stdDispatchDate || "",
       address: formData.address ? String(formData.address).trim() : "",
       addressDetails: (structuredAddr && (structuredAddr.doorNo || structuredAddr.street || structuredAddr.city || structuredAddr.district || structuredAddr.state || structuredAddr.pinCode)) ? structuredAddr : ((formData as any).addressDetails || null),
       discount: Number(formData.discount) || 0,
@@ -5085,7 +5208,7 @@ export default function Dashboard({ initialTab }: { initialTab?: any } = {}) {
     try {
       const moduleName = (formData.category === 'product') ? 'Order Management (Products)' : 'Order Management (Chocolates)';
       if (formData.fireId) {
-        const previousOrder = orders.find(o => o.id === formData.id);
+        const previousOrder = orders.find(o => matchesOrderIdentity(o, formData.id, formData.fireId));
         const { fireId, ...dataToUpdate } = formattedOrder;
 
         // 🛠️ Automatic-a undefined error-a thadukkum code (deep clean)
@@ -6440,7 +6563,7 @@ export default function Dashboard({ initialTab }: { initialTab?: any } = {}) {
           "Name": order.name,
           "Contact Number": formatPhoneNumber(order.phone),
           "Function Date": order.functionDate,
-          "Dispatch Date": order.deliveryDate,
+          "Dispatch Date": getOrderDisplayDispatchDate(order),
           "Chocolate Name": order.chocolate,
           "Count": order.count,
           "Chocolate Price": priceData.chocolatePrice,
@@ -6563,7 +6686,7 @@ export default function Dashboard({ initialTab }: { initialTab?: any } = {}) {
     const totalAmt = priceData.fullTotalPrice;
     const unitPrice = priceData.unitPrice;
 
-    const message = `Hello ${order.name},\nThank you for your order with SABI Return Gifts!\n\nOrder Details:\nItem: ${order.chocolate}\nQuantity: ${qty} (${qty} x ${unitPrice} = ${itemSubtotal}rs)\nDelivery Charge: ${deliveryAmt}rs\nTotal Amount: Rs.${totalAmt.toLocaleString()}\nDispatch Date: ${order.deliveryDate || order.functionDate || order.orderDate || '-'}\nPayment Status: ${order.paymentStatus || 'Pending'}\n\nThank you!`;
+    const message = `Hello ${order.name},\nThank you for your order with SABI Return Gifts!\n\nOrder Details:\nItem: ${order.chocolate}\nQuantity: ${qty} (${qty} x ${unitPrice} = ${itemSubtotal}rs)\nDelivery Charge: ${deliveryAmt}rs\nTotal Amount: Rs.${totalAmt.toLocaleString()}\nDispatch Date: ${getOrderDisplayDispatchDate(order)}\nPayment Status: ${order.paymentStatus || 'Pending'}\n\nThank you!`;
     const smsUrl = `sms:+91${order.phone}?body=${encodeURIComponent(message)}`;
     window.open(smsUrl, '_self');
   };
@@ -6583,7 +6706,7 @@ export default function Dashboard({ initialTab }: { initialTab?: any } = {}) {
       msg += `\nDiscount: -${Number(order.discount)}rs`;
     }
     msg += `\nTotal Amount: Rs.${totalAmt.toLocaleString()}`;
-    msg += `\nDispatch Date: ${order.deliveryDate || order.functionDate || order.orderDate || '-'}`;
+    msg += `\nDispatch Date: ${getOrderDisplayDispatchDate(order)}`;
     msg += `\nPayment Status: ${order.paymentStatus || 'Pending'}`;
     msg += `\n\nThank you!`;
     return msg;
@@ -8601,6 +8724,20 @@ export default function Dashboard({ initialTab }: { initialTab?: any } = {}) {
                       const totalCount = metrics?.futureScheduled ?? 0;
                       const available = metrics?.availableStock ?? (inventoryBalances[choc] || 0);
                       const need = Math.max(0, totalCount - available);
+                      const timeline =
+                        metrics?.requirementTimeline ||
+                        calculateStockRequirementTimeline(
+                          available,
+                          metrics?.futureScheduleByDate || [],
+                          todayKolkataDate
+                        );
+                      const timelineBadgeClasses = {
+                        critical: 'bg-rose-950/60 border-rose-500/60 text-rose-300',
+                        soon: 'bg-amber-950/60 border-amber-500/60 text-amber-300',
+                        upcoming: 'bg-indigo-950/60 border-indigo-500/50 text-indigo-300',
+                        sufficient: 'bg-emerald-950/50 border-emerald-500/50 text-emerald-300',
+                        none: 'bg-slate-900/60 border-slate-700/60 text-slate-400',
+                      }[timeline.urgency];
                       return (
                         <div
                           key={i}
@@ -8690,6 +8827,23 @@ export default function Dashboard({ initialTab }: { initialTab?: any } = {}) {
                             >
                               {available}
                             </span>
+                          </div>
+
+                          {/* Expected Requirement Date / Timeframe */}
+                          <div
+                            data-testid="stock-requirement-timeline"
+                            className={`mt-3 py-2 px-3 rounded-2xl border flex flex-col items-center justify-center text-center gap-0.5 transition-all ${timelineBadgeClasses}`}
+                          >
+                            <div className="flex items-center justify-center gap-1.5 text-xs font-extrabold tracking-wide leading-tight">
+                              <Clock size={13} className="shrink-0" />
+                              <span>{timeline.timeframeLabel}</span>
+                            </div>
+                            {timeline.dateSubtext && (
+                              <div className="flex items-center justify-center gap-1 text-[11px] font-bold opacity-90">
+                                <Calendar size={11} className="shrink-0 opacity-80" />
+                                <span>{timeline.dateSubtext}</span>
+                              </div>
+                            )}
                           </div>
                         </div>
                       );
@@ -10843,6 +10997,7 @@ export default function Dashboard({ initialTab }: { initialTab?: any } = {}) {
                           (isScreenshotMode ? screenshotChunkOrders : paginatedOrders).map((order, idx) => {
                             const priceData = calculatePriceInfo(order.chocolate, order.count, order.discount, order.isDeliveryFree, order.paymentStatus, order.category, customPricesMap, order.manualDeliveryFee, order.orderStatus, managedChocPricesMap, order.pricingType, order.manualProductPrice);
                             const isSelected = selectedOrders.includes(order.id);
+                            const actionRowKey = order.fireId || order.id;
 
                             if (isScreenshotMode) {
                               const pendingAmt = order.paymentStatus === 'Full Paid'
@@ -10853,7 +11008,7 @@ export default function Dashboard({ initialTab }: { initialTab?: any } = {}) {
                               return (
                                 <tr key={order.fireId || order.id} className={`border-b border-white/10 ${idx % 2 === 0 ? 'bg-[#0d1527]' : 'bg-[#121c33]'}`}>
                                   <td className={`py-2.5 pl-5 pr-2 font-extrabold text-xs align-middle w-[220px] min-w-[220px] whitespace-nowrap ${isThaaruOrder(order.orderType) ? 'text-[#38bdf8] order-name-thaaru font-black' : isChocoWrapzOrder(order.orderType) ? 'text-[#f43f5e] order-name-chocowrapz font-black' : 'text-amber-300'}`}>{order.name}</td>
-                                  <td className="py-2.5 px-2 font-bold text-white text-xs align-middle w-[120px] min-w-[120px] whitespace-nowrap">{order.deliveryDate || order.functionDate || order.orderDate || "-"}</td>
+                                  <td className="py-2.5 px-2 font-bold text-white text-xs align-middle w-[120px] min-w-[120px] whitespace-nowrap">{getOrderDisplayDispatchDate(order)}</td>
                                   <td className="py-2.5 px-2 align-middle text-center w-[240px] min-w-[240px] text-xs">{renderChocolateBadges(order.chocolate)}</td>
                                   <td className="py-2.5 px-2 text-center font-bold text-amber-200 text-xs align-middle w-[80px] min-w-[80px]">{order.count}</td>
                                   <td className="py-2.5 px-2 text-center align-middle font-black text-xs screenshot-pending-amount w-[170px] min-w-[170px]">
@@ -11059,7 +11214,7 @@ export default function Dashboard({ initialTab }: { initialTab?: any } = {}) {
                                   </td>
                                 )}
                                 {!isScreenshotMode && <td className={`py-2.5 px-4 font-medium text-amber-800 print:text-gray-800 align-middle`}>{order.functionDate}</td>}
-                                <td className={`py-2.5 px-4 font-bold text-orange-900 print:text-black align-middle`}>{order.deliveryDate || order.functionDate || order.orderDate || "-"}</td>
+                                <td className={`py-2.5 px-4 font-bold text-orange-900 print:text-black align-middle`}>{getOrderDisplayDispatchDate(order)}</td>
 
                                 {/* ORDER STATUS removed from Dashboard 2 */}
 
@@ -11235,7 +11390,7 @@ export default function Dashboard({ initialTab }: { initialTab?: any } = {}) {
                                   <td className="py-2.5 px-4 print:hidden align-middle text-center relative sticky-actions-col">
                                     <div className="flex items-center justify-center gap-1">
                                       <button
-                                        onClick={() => setOpenActionId(openActionId === order.id ? null : order.id)}
+                                        onClick={() => setOpenActionId(openActionId === actionRowKey ? null : actionRowKey)}
                                         className="p-2 text-amber-400 hover:bg-white/10 rounded-full transition-colors cursor-pointer"
                                         title="Actions Menu"
                                       >
@@ -11243,7 +11398,7 @@ export default function Dashboard({ initialTab }: { initialTab?: any } = {}) {
                                       </button>
                                     </div>
 
-                                    {openActionId === order.id && (
+                                    {openActionId === actionRowKey && (
                                       <>
                                         <div className="fixed inset-0 z-[90]" onClick={() => setOpenActionId(null)}></div>
 
@@ -11269,7 +11424,7 @@ export default function Dashboard({ initialTab }: { initialTab?: any } = {}) {
                                           <button onClick={() => { handleSendSMS(order); setOpenActionId(null); }} className="text-indigo-400 hover:text-indigo-300 hover:scale-125 p-2 rounded-xl transition-all hover:bg-indigo-500/20 cursor-pointer" title="Send SMS Bill"><MessageSquare size={20} /></button>
                                           <button onClick={() => { setShippingOrder(order); setIsShippingOpen(true); setOpenActionId(null); }} className="text-purple-400 hover:text-purple-300 hover:scale-125 p-2 rounded-xl transition-all hover:bg-purple-500/20 cursor-pointer" title="Shipping"><Truck size={20} /></button>
                                           <button onClick={() => { handleEditClick(order); setOpenActionId(null); }} className="text-emerald-400 hover:text-emerald-300 hover:scale-125 p-2 rounded-xl transition-all hover:bg-emerald-500/20 cursor-pointer" title="Edit Order"><Pencil size={20} /></button>
-                                          <button onClick={() => { handleDeleteClick(order.id); setOpenActionId(null); }} className="text-rose-500 hover:text-rose-400 hover:scale-125 p-2 rounded-xl transition-all hover:bg-rose-500/20 cursor-pointer" title="Delete Order"><Trash2 size={20} /></button>
+                                          <button onClick={() => { handleDeleteClick(order.id, order.fireId); setOpenActionId(null); }} className="text-rose-500 hover:text-rose-400 hover:scale-125 p-2 rounded-xl transition-all hover:bg-rose-500/20 cursor-pointer" title="Delete Order"><Trash2 size={20} /></button>
                                           <button onClick={() => { setSelectedOrderForInvoice(order); setIsInvoiceOpen(true); setOpenActionId(null); }} className="text-amber-400 hover:text-amber-300 hover:scale-125 p-2 rounded-xl transition-all hover:bg-amber-500/20 cursor-pointer" title="View Receipt"><Receipt size={20} /></button>
                                           <button onClick={() => { handleWhatsAppClick(order); setOpenActionId(null); }} className="text-green-400 hover:text-green-300 hover:scale-125 p-2 rounded-xl transition-all hover:bg-green-500/20 cursor-pointer" title="Share on WhatsApp"><MessageCircle size={20} /></button>
                                         </div>
@@ -11472,7 +11627,7 @@ export default function Dashboard({ initialTab }: { initialTab?: any } = {}) {
                               </div>
                             </div>
                             <div className="text-center mt-3 text-sm font-bold text-amber-800">
-                              Function: <span className="text-amber-950">{order.functionDate}</span> • Est. Delivery: <span className="text-amber-950">{order.deliveryDate || order.functionDate || order.orderDate || "-"}</span>
+                              Function: <span className="text-amber-950">{order.functionDate}</span> • Est. Delivery: <span className="text-amber-950">{getOrderDisplayDispatchDate(order)}</span>
                             </div>
                           </div>
                         </div>
@@ -12642,7 +12797,7 @@ export default function Dashboard({ initialTab }: { initialTab?: any } = {}) {
                       <tr key={idx} className="border-b border-amber-100 text-sm print:border-gray-400">
                         <td className="p-3 font-bold text-amber-950 border-r border-amber-100 print:border-gray-400 print:text-black">{order.name}</td>
                         <td className="p-3 text-amber-800 border-r border-amber-100 print:border-gray-400 print:text-black">{formatPhoneNumber(order.phone)}</td>
-                        <td className="p-3 font-medium text-amber-900 border-r border-amber-100 print:border-gray-400 print:text-black">{order.deliveryDate || order.functionDate || order.orderDate || "-"}</td>
+                        <td className="p-3 font-medium text-amber-900 border-r border-amber-100 print:border-gray-400 print:text-black">{getOrderDisplayDispatchDate(order)}</td>
                         <td className="p-3 text-amber-800 border-r border-amber-100 print:border-gray-400 print:text-black max-w-[200px] truncate">{order.chocolate}</td>
 
                         <td className="p-3 text-center font-bold text-amber-950 border-r border-amber-100 print:border-gray-400 print:text-black">
@@ -13617,7 +13772,7 @@ export default function Dashboard({ initialTab }: { initialTab?: any } = {}) {
                       {/* Row 7: Dispatch Date & Status Value */}
                       <tr>
                         <td colSpan={2} className="border-r border-[#f0e6db] pb-2">
-                          <p className="text-[#3e2723] font-bold flex items-center gap-1 text-[11px]"><Calendar size={12} /> {previewData.deliveryDate || previewData.functionDate || previewData.orderDate || "-"}</p>
+                          <p className="text-[#3e2723] font-bold flex items-center gap-1 text-[11px]"><Calendar size={12} /> {getOrderDisplayDispatchDate(previewData)}</p>
                         </td>
                         <td colSpan={2} className="pl-4 pb-2 text-right pr-4">
                           <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-black border mt-1 ${previewData.status === 'Delivered' ? 'bg-green-100 text-green-700 border-green-300 status-badge-delivered' : 'bg-amber-100 text-amber-700 border-amber-300 status-badge-in-process'}`}>{previewData.status}</span>

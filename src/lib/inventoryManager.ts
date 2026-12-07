@@ -54,6 +54,25 @@ export interface ChocolateItemDetail {
   quantity: number;
 }
 
+export interface FutureDateDemand {
+  date: string;
+  quantity: number;
+}
+
+export interface StockRequirementTimeline {
+  requiredStock: number;
+  shortageDate: string | null;
+  shortageDisplayDate: string | null;
+  earliestDispatchDate: string | null;
+  earliestDisplayDate: string | null;
+  latestDispatchDate: string | null;
+  latestDisplayDate: string | null;
+  daysUntilNeeded: number | null;
+  timeframeLabel: string;
+  dateSubtext: string;
+  urgency: 'critical' | 'soon' | 'upcoming' | 'sufficient' | 'none';
+}
+
 export interface DateWiseChocolateMetrics {
   chocolate: string;
   totalReceived: number;
@@ -65,6 +84,8 @@ export interface DateWiseChocolateMetrics {
   futureScheduled: number;
   overduePending: number;
   remainingStock: number;
+  futureScheduleByDate?: FutureDateDemand[];
+  requirementTimeline?: StockRequirementTimeline;
 }
 
 export interface OverallInventorySummary {
@@ -213,6 +234,44 @@ export function isDatePast(dateStr: string, todayStr = getTodayKolkata()): boole
   return std < todayStr;
 }
 
+/**
+ * Computes timezone- and DST-safe calendar day difference (to - from) for YYYY-MM-DD strings.
+ */
+export function diffCalendarDays(fromYYYYMMDD: string, toYYYYMMDD: string): number {
+  const fromStd = parseDateToStandard(fromYYYYMMDD);
+  const toStd = parseDateToStandard(toYYYYMMDD);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(fromStd) || !/^\d{4}-\d{2}-\d{2}$/.test(toStd)) {
+    return 0;
+  }
+  const [fromY, fromM, fromD] = fromStd.split('-').map(Number);
+  const [toY, toM, toD] = toStd.split('-').map(Number);
+  const fromUtc = Date.UTC(fromY, fromM - 1, fromD);
+  const toUtc = Date.UTC(toY, toM - 1, toD);
+  return Math.round((toUtc - fromUtc) / 86400000);
+}
+
+/**
+ * Formats a YYYY-MM-DD date string for UI display (e.g. "12 Dec" in current year, or "15 Jan 2027" otherwise).
+ * Uses numeric local Date construction to avoid ISO UTC-midnight shifting bugs.
+ */
+export function formatStandardDateForDisplay(stdDate: string, todayStr: string = getTodayKolkata()): string {
+  const std = parseDateToStandard(stdDate);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(std)) {
+    return stdDate || '';
+  }
+  const [year, month, day] = std.split('-').map(Number);
+  const todayStd = parseDateToStandard(todayStr) || getTodayKolkata();
+  const todayYear = Number(todayStd.split('-')[0]) || new Date().getFullYear();
+  const dateObj = new Date(year, month - 1, day);
+  if (isNaN(dateObj.getTime())) {
+    return stdDate || '';
+  }
+  if (year !== todayYear) {
+    return dateObj.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  }
+  return dateObj.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+}
+
 // ---------------------------------------------------------------------------
 // 2. NAME NORMALIZATION & ITEM EXTRACTION
 // ---------------------------------------------------------------------------
@@ -324,14 +383,23 @@ export function isOrderStockAlreadyDeducted(
   if (!orderId) return false;
 
   const foundTxn = transactions.some(t => {
-    const matchOrder = String(t.orderId) === orderId || (order.fireId && t.orderFireId === order.fireId);
+    const matchOrder =
+      order.fireId && t.orderFireId
+        ? t.orderFireId === order.fireId
+        : String(t.orderId) === orderId || (Boolean(order.fireId) && t.orderFireId === order.fireId);
     return matchOrder && t.transactionType === 'Dispatch Deduction' && t.stockDeductionStatus === 'Deducted';
   });
 
   if (foundTxn) return true;
 
-  // Backward compatibility: If order has status "Delivered", it is historical processed dispatch
-  if (order.status === 'Delivered' && !isOrderCancelled(order)) {
+  // Backward compatibility: If order has status "Delivered" and no explicit non-deducted flag, it is historical processed dispatch
+  if (
+    order.status === 'Delivered' &&
+    !isOrderCancelled(order) &&
+    order.stockDeductionStatus !== 'Pending' &&
+    order.stockDeductionStatus !== 'Reversed' &&
+    order.stockDeductionStatus !== 'Cancelled'
+  ) {
     return true;
   }
 
@@ -353,6 +421,128 @@ export function generateDispatchTransactionId(
 // ---------------------------------------------------------------------------
 // 4. DATE-WISE INVENTORY CALCULATIONS (Sections 7 & 8)
 // ---------------------------------------------------------------------------
+
+/**
+ * Computes when additional stock will be needed based on current available balance and
+ * chronological future dispatch schedule.
+ */
+export function calculateStockRequirementTimeline(
+  availableStock: number,
+  futureScheduleByDate: FutureDateDemand[],
+  todayStr: string = getTodayKolkata()
+): StockRequirementTimeline {
+  const mergedByDate = new Map<string, number>();
+  (futureScheduleByDate || []).forEach((entry) => {
+    const stdDate = parseDateToStandard(entry?.date);
+    const qty = Number(entry?.quantity) || 0;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(stdDate) || qty <= 0) return;
+    mergedByDate.set(stdDate, (mergedByDate.get(stdDate) || 0) + qty);
+  });
+
+  const sortedSchedule: FutureDateDemand[] = Array.from(mergedByDate.entries())
+    .map(([date, quantity]) => ({ date, quantity }))
+    .sort((a, b) => a.date.localeCompare(b.date));
+
+  const totalFutureDemand = sortedSchedule.reduce((sum, item) => sum + item.quantity, 0);
+  const requiredStock = Math.max(0, totalFutureDemand - availableStock);
+
+  const earliestDispatchDate = sortedSchedule.length > 0 ? sortedSchedule[0].date : null;
+  const earliestDisplayDate = earliestDispatchDate
+    ? formatStandardDateForDisplay(earliestDispatchDate, todayStr)
+    : null;
+  const latestDispatchDate = sortedSchedule.length > 0 ? sortedSchedule[sortedSchedule.length - 1].date : null;
+  const latestDisplayDate = latestDispatchDate
+    ? formatStandardDateForDisplay(latestDispatchDate, todayStr)
+    : null;
+
+  if (requiredStock === 0) {
+    if (totalFutureDemand > 0) {
+      return {
+        requiredStock: 0,
+        shortageDate: null,
+        shortageDisplayDate: null,
+        earliestDispatchDate,
+        earliestDisplayDate,
+        latestDispatchDate,
+        latestDisplayDate,
+        daysUntilNeeded: null,
+        timeframeLabel: 'Stock sufficient',
+        dateSubtext: earliestDisplayDate ? `Next dispatch: ${earliestDisplayDate}` : '',
+        urgency: 'sufficient',
+      };
+    }
+
+    return {
+      requiredStock: 0,
+      shortageDate: null,
+      shortageDisplayDate: null,
+      earliestDispatchDate: null,
+      earliestDisplayDate: null,
+      latestDispatchDate: null,
+      latestDisplayDate: null,
+      daysUntilNeeded: null,
+      timeframeLabel: 'No upcoming demand',
+      dateSubtext: '',
+      urgency: 'none',
+    };
+  }
+
+  if (sortedSchedule.length === 0) {
+    const todayDisplay = formatStandardDateForDisplay(todayStr, todayStr);
+    return {
+      requiredStock,
+      shortageDate: todayStr,
+      shortageDisplayDate: todayDisplay,
+      earliestDispatchDate: null,
+      earliestDisplayDate: null,
+      latestDispatchDate: null,
+      latestDisplayDate: null,
+      daysUntilNeeded: 0,
+      timeframeLabel: 'Needed immediately',
+      dateSubtext: 'Current stock deficit',
+      urgency: 'critical',
+    };
+  }
+
+  let runningDemand = 0;
+  let shortageDate = sortedSchedule[0].date;
+  for (const entry of sortedSchedule) {
+    runningDemand += entry.quantity;
+    if (runningDemand > availableStock) {
+      shortageDate = entry.date;
+      break;
+    }
+  }
+
+  const shortageDisplayDate = formatStandardDateForDisplay(shortageDate, todayStr);
+  const daysUntilNeeded = Math.max(0, diffCalendarDays(todayStr, shortageDate));
+  const timeframeLabel =
+    daysUntilNeeded <= 0
+      ? 'Needed immediately'
+      : daysUntilNeeded === 1
+        ? 'Needed within 1 day'
+        : `Needed within the next ${daysUntilNeeded} days`;
+  const dateSubtext =
+    latestDisplayDate && latestDispatchDate !== shortageDate
+      ? `By ${shortageDisplayDate} • Till ${latestDisplayDate}`
+      : `By ${shortageDisplayDate}`;
+  const urgency: StockRequirementTimeline['urgency'] =
+    daysUntilNeeded <= 2 ? 'critical' : daysUntilNeeded <= 7 ? 'soon' : 'upcoming';
+
+  return {
+    requiredStock,
+    shortageDate,
+    shortageDisplayDate,
+    earliestDispatchDate,
+    earliestDisplayDate,
+    latestDispatchDate,
+    latestDisplayDate,
+    daysUntilNeeded,
+    timeframeLabel,
+    dateSubtext,
+    urgency,
+  };
+}
 
 /**
  * Calculates accurate date-wise inventory metrics for all chocolates and summaries.
@@ -421,6 +611,7 @@ export function calculateDateWiseInventory(
   // 3. Calculate processed deductions from transactions OR historical orders
   // Track processed order item keys to avoid duplicate deductions
   const processedOrderItems = new Set<string>();
+  const futureDateBuckets: Record<string, Record<string, number>> = {};
 
   // A. Deductions recorded in explicit transactions
   transactions.forEach(t => {
@@ -488,9 +679,16 @@ export function calculateDateWiseInventory(
       }
 
       // 1. Future Scheduled (Dispatch Date in the future - DO NOT DEDUCT!)
-      // Requirement: "future date la irukura dashboard 1 la save panna athu order ku minus aaga koodathu"
+      // Requirement: "future date la irukura dashboard 1 la save panna athu order ku minus agga koodathu"
       if (isFuture) {
         chocMetrics[norm].futureScheduled += item.quantity;
+        if (dispatchDate && item.quantity > 0) {
+          if (!futureDateBuckets[norm]) {
+            futureDateBuckets[norm] = {};
+          }
+          futureDateBuckets[norm][dispatchDate] =
+            (futureDateBuckets[norm][dispatchDate] || 0) + item.quantity;
+        }
         return;
       }
 
@@ -533,6 +731,12 @@ export function calculateDateWiseInventory(
   Object.values(chocMetrics).forEach(m => {
     m.availableStock = m.totalReceived - m.totalDeducted;
     m.remainingStock = m.availableStock;
+
+    const dateEntries: FutureDateDemand[] = Object.entries(futureDateBuckets[m.chocolate] || {})
+      .map(([date, quantity]) => ({ date, quantity }))
+      .sort((a, b) => a.date.localeCompare(b.date));
+    m.futureScheduleByDate = dateEntries;
+    m.requirementTimeline = calculateStockRequirementTimeline(m.availableStock, dateEntries, todayStr);
 
     sumAvailable += m.availableStock;
     sumTodaySched += m.todayScheduled;
@@ -625,7 +829,7 @@ export function prepareDispatchDeduction(
   }
 
   // 2. Check if already deducted (Idempotency Safeguard)
-  if (isOrderStockAlreadyDeducted(order, existingTransactions)) {
+  if (isOrderStockAlreadyDeducted(order, existingTransactions, todayStr)) {
     return {
       success: true,
       alreadyProcessed: true,
@@ -694,6 +898,55 @@ export function prepareDispatchDeduction(
     message: `Successfully prepared dispatch deduction of ${items.reduce((s, i) => s + i.quantity, 0)} chocolates for order #${order.id || order.fireId}.`,
     transactions: transactionsToCreate,
   };
+}
+
+export type DeliveryStatusTransitionAction =
+  | 'block_cancelled'
+  | 'deduct'
+  | 'status_only_future'
+  | 'status_only_non_stock'
+  | 'reverse_deduction'
+  | 'revert_status_only'
+  | 'standard';
+
+/**
+ * Determines the safe stock-and-status transition action when an order's delivery status changes.
+ * Future or non-stock orders can update their delivery status cleanly without triggering premature
+ * deduction errors or spurious stock reversals.
+ */
+export function resolveDeliveryStatusTransition(
+  order: any,
+  newStatus: string,
+  existingTransactions: InventoryTransaction[] = [],
+  todayStr: string = getTodayKolkata()
+): { action: DeliveryStatusTransitionAction; dispatchDate: string } {
+  const isBecomingDispatched = newStatus === 'Delivered' || newStatus === 'Dispatched';
+  const wasDispatched = order?.status === 'Delivered' || order?.status === 'Dispatched';
+  const requiresStockDeduction =
+    order?.category !== 'product' && order?.role !== 'Self' && Boolean(order?.chocolate);
+  const dispatchDate = getOrderDispatchDate(order);
+
+  if (isBecomingDispatched && !wasDispatched) {
+    if (isOrderCancelled(order)) {
+      return { action: 'block_cancelled', dispatchDate };
+    }
+    if (!requiresStockDeduction) {
+      return { action: 'status_only_non_stock', dispatchDate };
+    }
+    if (isDateFuture(dispatchDate, todayStr)) {
+      return { action: 'status_only_future', dispatchDate };
+    }
+    return { action: 'deduct', dispatchDate };
+  }
+
+  if (!isBecomingDispatched && wasDispatched) {
+    if (requiresStockDeduction && isOrderStockAlreadyDeducted(order, existingTransactions, todayStr)) {
+      return { action: 'reverse_deduction', dispatchDate };
+    }
+    return { action: 'revert_status_only', dispatchDate };
+  }
+
+  return { action: 'standard', dispatchDate };
 }
 
 /**
