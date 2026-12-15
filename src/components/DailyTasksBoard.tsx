@@ -23,6 +23,7 @@ import { Calendar as CalendarUI } from '@/components/ui/calendar';
 import { doc, setDoc, onSnapshot, collection, deleteDoc } from 'firebase/firestore';
 import { db } from '@/firebase';
 import { uploadToCloudinary } from '@/lib/cloudinary';
+import { matchesPhoneSearch } from '@/lib/utils';
 
 // --- TYPES & INTERFACES ---
 export interface ColumnDef {
@@ -708,10 +709,17 @@ export default function DailyTasksBoard({ onWallpaperChange }: { onWallpaperChan
     // Search query across all fields
     if (searchQuery.trim()) {
       const q = searchQuery.trim().toLowerCase();
+      const qDigits = q.replace(/\D/g, '');
+      const isDigitSearch = !/[a-zA-Z]/.test(q) && qDigits.length >= 3;
       rows = rows.filter(row => {
         return Object.entries(row).some(([key, val]) => {
           if (key === 'id') return false;
-          return String(val || '').toLowerCase().includes(q);
+          const strVal = String(val || '');
+          if (strVal.toLowerCase().includes(q)) return true;
+          if (isDigitSearch && (key.toLowerCase().includes('phone') || strVal.replace(/\D/g, '').length >= 7)) {
+            return matchesPhoneSearch(strVal, searchQuery);
+          }
+          return false;
         });
       });
     }

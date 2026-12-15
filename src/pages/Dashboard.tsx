@@ -70,7 +70,13 @@ import { toast } from 'sonner';
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { Calendar as CalendarComponent } from "@/components/ui/calendar";
 import { format } from "date-fns";
-import { formatPhoneNumber } from "@/lib/utils";
+import {
+  formatPhoneNumber,
+  matchesPhoneSearch,
+  doesOrderMatchOrderType,
+  renameOrderTypeInOrders,
+  renameOrderTypeInEmployee
+} from "@/lib/utils";
 import { useAuth } from "@/contexts/AuthContext";
 import { uploadToCloudinary, uploadMultipleToCloudinary, sanitizeAndCompressImages, compressImageToDataUrl } from "@/lib/cloudinary";
 import {
@@ -3522,14 +3528,14 @@ export default function Dashboard({ initialTab }: { initialTab?: any } = {}) {
         const chocName = String(order.chocolate || order.productName || "").toLowerCase();
         searchMatch =
           String(order.name || "").toLowerCase().includes(query) ||
-          String(order.phone || "").includes(query) ||
+          matchesPhoneSearch(order.phone, curDashboardSearch) ||
           serialNo.includes(query) ||
           chocName.includes(query) ||
           String(order.orderType || "").toLowerCase().includes(query);
       }
 
       const countMatch = curCountFilter === 'All' || order.count.toString() === curCountFilter;
-      const typeMatch = curTableTypeFilter === 'All' || (order.orderType || "Thaaru") === curTableTypeFilter;
+      const typeMatch = curTableTypeFilter === 'All' || doesOrderMatchOrderType(order, curTableTypeFilter);
       const categoryMatch = activeTab === 'dashboard2' ? order.category === 'product' : order.category !== 'product';
       const curLocLower = String(curLocationFilter || '').trim().toLowerCase();
       const rawOrderLoc = String((order as any).location || '').trim().toLowerCase();
@@ -3841,7 +3847,7 @@ export default function Dashboard({ initialTab }: { initialTab?: any } = {}) {
         const chocName = String(o.chocolate || o.productName || "").toLowerCase();
         return (
           String(o.name || "").toLowerCase().includes(lowerSearch) ||
-          String(o.phone || "").includes(lowerSearch) ||
+          matchesPhoneSearch(o.phone, debouncedTrkSearch) ||
           serialNo.includes(lowerSearch) ||
           chocName.includes(lowerSearch)
         );
@@ -3915,7 +3921,7 @@ export default function Dashboard({ initialTab }: { initialTab?: any } = {}) {
     }
 
     if (reportOrderTypeFilter !== "All") {
-      filtered = filtered.filter(order => (order.orderType || "Sabi") === reportOrderTypeFilter);
+      filtered = filtered.filter(order => doesOrderMatchOrderType(order, reportOrderTypeFilter));
     }
 
     if (reportRoleFilter !== "All") {
@@ -5911,6 +5917,138 @@ export default function Dashboard({ initialTab }: { initialTab?: any } = {}) {
   };
 
   // --- DYNAMIC ORDER TYPES HANDLERS ---
+  const syncRenamedOrderTypeData = async (prevName: string, nextName: string): Promise<number> => {
+    const prevTrimmed = String(prevName || '').trim();
+    const nextTrimmed = String(nextName || '').trim();
+    if (!prevTrimmed || !nextTrimmed || prevTrimmed === nextTrimmed) {
+      return 0;
+    }
+
+    const prevLower = prevTrimmed.toLowerCase();
+
+    // 1. Update active & trashed orders in React state immediately so counts stay accurate
+    const { updatedOrders, changedOrders } = renameOrderTypeInOrders(orders, prevTrimmed, nextTrimmed);
+    if (changedOrders.length > 0) {
+      setOrders(updatedOrders);
+      try {
+        localStorage.setItem('sabi_orders_cache', JSON.stringify(updatedOrders));
+      } catch (e) {}
+    }
+
+    const { updatedOrders: updatedTrash, changedOrders: changedTrash } = renameOrderTypeInOrders(trashOrders, prevTrimmed, nextTrimmed);
+    if (changedTrash.length > 0) {
+      setTrashOrders(updatedTrash);
+    }
+
+    // 2. Keep approved employees' allowedOrderTypes & defaultOrderType in sync
+    const empCloudUpdates: Array<{ fireId: string; updatedFields: Record<string, any> }> = [];
+    const updatedEmployees = employees.map((emp) => {
+      const { updatedEmployee, changed, updatedFields } = renameOrderTypeInEmployee(emp, prevTrimmed, nextTrimmed);
+      const empFireId = emp?.fireId;
+      if (empFireId) {
+        try {
+          const savedAllowedRaw = localStorage.getItem(`sabi_allowed_orderTypes_${empFireId}`);
+          if (savedAllowedRaw) {
+            const parsed = JSON.parse(savedAllowedRaw);
+            if (Array.isArray(parsed)) {
+              const { updatedEmployee: lsUpdated, changed: lsChanged } = renameOrderTypeInEmployee(
+                { allowedOrderTypes: parsed },
+                prevTrimmed,
+                nextTrimmed
+              );
+              if (lsChanged && Array.isArray(lsUpdated.allowedOrderTypes)) {
+                localStorage.setItem(`sabi_allowed_orderTypes_${empFireId}`, JSON.stringify(lsUpdated.allowedOrderTypes));
+              }
+            }
+          } else if (updatedFields.allowedOrderTypes) {
+            localStorage.setItem(`sabi_allowed_orderTypes_${empFireId}`, JSON.stringify(updatedFields.allowedOrderTypes));
+          }
+
+          const savedDefault = localStorage.getItem(`sabi_default_orderType_${empFireId}`);
+          if (savedDefault && savedDefault.trim().toLowerCase() === prevLower) {
+            localStorage.setItem(`sabi_default_orderType_${empFireId}`, nextTrimmed);
+          } else if (updatedFields.defaultOrderType) {
+            localStorage.setItem(`sabi_default_orderType_${empFireId}`, updatedFields.defaultOrderType);
+          }
+
+          const isCurrent =
+            (employeeId && empFireId === employeeId) ||
+            (loggedInName && (emp.name === loggedInName || emp.username === loggedInName));
+          if (isCurrent) {
+            if (updatedFields.allowedOrderTypes) {
+              localStorage.setItem('user_allowed_orderTypes', JSON.stringify(updatedFields.allowedOrderTypes));
+            }
+            if (updatedFields.defaultOrderType) {
+              localStorage.setItem('user_default_orderType', updatedFields.defaultOrderType);
+            }
+          }
+        } catch (e) {}
+      }
+      if (changed) {
+        if (empFireId) {
+          empCloudUpdates.push({ fireId: empFireId, updatedFields });
+        }
+        return updatedEmployee;
+      }
+      return emp;
+    });
+    if (empCloudUpdates.length > 0) {
+      setEmployees(updatedEmployees);
+    }
+
+    setUserDraftDefaults(prevDrafts => {
+      let anyDraftChanged = false;
+      const nextDrafts = { ...prevDrafts };
+      Object.entries(nextDrafts).forEach(([k, v]) => {
+        if (v?.orderType && v.orderType.trim().toLowerCase() === prevLower) {
+          nextDrafts[k] = { ...v, orderType: nextTrimmed };
+          anyDraftChanged = true;
+        }
+      });
+      return anyDraftChanged ? nextDrafts : prevDrafts;
+    });
+
+    // 3. Keep active UI filters & open order modal synchronized
+    if (d1TableTypeFilter.trim().toLowerCase() === prevLower) setD1TableTypeFilter(nextTrimmed);
+    if (d2TableTypeFilter.trim().toLowerCase() === prevLower) setD2TableTypeFilter(nextTrimmed);
+    if (reportOrderTypeFilter.trim().toLowerCase() === prevLower) setReportOrderTypeFilter(nextTrimmed);
+    if (targetUserFilter.trim().toLowerCase() === prevLower) {
+      setTargetUserFilter(nextTrimmed);
+      try {
+        localStorage.setItem('sabi_target_user_filter', nextTrimmed);
+      } catch (e) {}
+    }
+    if (formData.orderType && formData.orderType.trim().toLowerCase() === prevLower) {
+      setFormData(prevForm => ({ ...prevForm, orderType: nextTrimmed }));
+    }
+
+    // 4. Persist to Firestore in chunks of 400 (safely below Firestore's 500-op writeBatch limit)
+    const cloudWrites: Array<{ ref: ReturnType<typeof doc>; data: Record<string, any> }> = [];
+    changedOrders.forEach(o => {
+      if (o.fireId) {
+        cloudWrites.push({ ref: doc(db, "orders", o.fireId), data: { orderType: nextTrimmed } });
+      }
+    });
+    changedTrash.forEach(t => {
+      if (t.fireId) {
+        cloudWrites.push({ ref: doc(db, "trash_orders", t.fireId), data: { orderType: nextTrimmed } });
+      }
+    });
+    empCloudUpdates.forEach(({ fireId, updatedFields }) => {
+      cloudWrites.push({ ref: doc(db, "employees", fireId), data: updatedFields });
+    });
+
+    const BATCH_LIMIT = 400;
+    for (let i = 0; i < cloudWrites.length; i += BATCH_LIMIT) {
+      const chunk = cloudWrites.slice(i, i + BATCH_LIMIT);
+      const batch = writeBatch(db);
+      chunk.forEach(({ ref, data }) => batch.update(ref, data));
+      await batch.commit();
+    }
+
+    return changedOrders.length;
+  };
+
   const handleAddOrderType = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = newOrderTypeName.trim();
@@ -5931,9 +6069,11 @@ export default function Dashboard({ initialTab }: { initialTab?: any } = {}) {
 
     try {
       if (editOrderTypeId) {
-        const prev = orderTypes.find((ot, idx) => getOrderTypeId(ot, idx) === editOrderTypeId);
+        const prev = orderTypes.find(
+          (ot, idx) => getOrderTypeId(ot, idx) === editOrderTypeId || getOrderTypeName(ot) === editOrderTypeId
+        );
         const prevName = getOrderTypeName(prev);
-        if (editOrderTypeId.startsWith('default-') || editOrderTypeId.startsWith('ot-')) {
+        if (editOrderTypeId.startsWith('default-') || editOrderTypeId.startsWith('ot-') || editOrderTypeId.startsWith('local-')) {
           const docRef = await addDoc(collection(db, "order_types"), {
             name: trimmed,
             createdAt: new Date().toISOString()
@@ -5947,8 +6087,17 @@ export default function Dashboard({ initialTab }: { initialTab?: any } = {}) {
           setOrderTypes(updated);
           localStorage.setItem('sabi_order_types', JSON.stringify(updated));
         }
-        toast.success(`Order type updated to "${trimmed}"!`);
-        logActivity(`Edited Order Type: "${prevName || 'Unknown'}" -> "${trimmed}"`, 'Orders');
+
+        let syncedOrdersCount = 0;
+        if (prevName && prevName !== trimmed) {
+          syncedOrdersCount = await syncRenamedOrderTypeData(prevName, trimmed);
+        }
+
+        const syncedNote = syncedOrdersCount > 0
+          ? ` (${syncedOrdersCount} existing ${syncedOrdersCount === 1 ? 'order' : 'orders'} synced)`
+          : '';
+        toast.success(`Order type updated to "${trimmed}"${syncedNote}!`);
+        logActivity(`Edited Order Type: "${prevName || 'Unknown'}" -> "${trimmed}"${syncedNote}`, 'Orders');
         setEditOrderTypeId(null);
       } else {
         const docRef = await addDoc(collection(db, "order_types"), {
@@ -5966,7 +6115,29 @@ export default function Dashboard({ initialTab }: { initialTab?: any } = {}) {
     } catch (err) {
       console.error("Failed to save order type:", err);
       // Fallback local update
-      if (!editOrderTypeId) {
+      if (editOrderTypeId) {
+        const prev = orderTypes.find(
+          (ot, idx) => getOrderTypeId(ot, idx) === editOrderTypeId || getOrderTypeName(ot) === editOrderTypeId
+        );
+        const prevName = getOrderTypeName(prev);
+        const updated = orderTypes.map((ot, idx) =>
+          (getOrderTypeId(ot, idx) === editOrderTypeId || getOrderTypeName(ot) === editOrderTypeId)
+            ? { ...(typeof ot === 'string' ? { fireId: `local-${Date.now()}` } : ot), name: trimmed }
+            : (typeof ot === 'string' ? { fireId: `default-${idx + 1}`, name: ot } : ot)
+        );
+        setOrderTypes(updated);
+        try {
+          localStorage.setItem('sabi_order_types', JSON.stringify(updated));
+        } catch (e) {}
+        if (prevName && prevName !== trimmed) {
+          const { updatedOrders, changedOrders } = renameOrderTypeInOrders(orders, prevName, trimmed);
+          if (changedOrders.length > 0) {
+            setOrders(updatedOrders);
+          }
+        }
+        setEditOrderTypeId(null);
+        toast.error(`Saved "${trimmed}" locally, but cloud sync failed.`);
+      } else {
         const cleanList = orderTypes.map((ot, idx) => typeof ot === 'string' ? { fireId: `default-${idx + 1}`, name: ot } : ot);
         const updated = [...cleanList, { fireId: `local-${Date.now()}`, name: trimmed }];
         setOrderTypes(updated);
@@ -15352,10 +15523,7 @@ export default function Dashboard({ initialTab }: { initialTab?: any } = {}) {
                         orderTypes.map((ot, idx) => {
                           const otName = getOrderTypeName(ot) || `Order Type ${idx + 1}`;
                           const otId = getOrderTypeId(ot, idx);
-                          const countForType = orders.filter((o: any) => {
-                            const typeVal = String(o?.orderType || (o?.role === 'Self' ? 'Sabi' : 'Thaaru') || '').trim().toLowerCase();
-                            return typeVal === otName.toLowerCase();
-                          }).length;
+                          const countForType = orders.filter((o: any) => doesOrderMatchOrderType(o, otName)).length;
                           const sharePct = orders.length > 0 ? Math.round((countForType / orders.length) * 100) : 0;
                           const isBeingEdited = editOrderTypeId === otId || editOrderTypeId === otName;
 
