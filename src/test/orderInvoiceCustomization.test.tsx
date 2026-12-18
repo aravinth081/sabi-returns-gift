@@ -182,6 +182,65 @@ describe('OrderInvoiceView manual editing, image uploads, and Terms toggle', () 
     );
   });
 
+  it('supports uploading, changing, removing, and resetting the logo directly without entering edit mode', async () => {
+    const { unmount } = render(<OrderInvoiceView order={sampleOrder} onClose={vi.fn()} />);
+
+    // Logo upload controls are directly visible right below the logo without clicking Edit first
+    expect(screen.getByTestId('upload-logo-btn')).toBeInTheDocument();
+    expect(screen.getByTestId('upload-logo-btn')).toHaveTextContent('Change Logo');
+
+    const logoInput = screen.getByTestId('logo-upload-input') as HTMLInputElement;
+    const clickSpy = vi.spyOn(logoInput, 'click');
+    fireEvent.click(screen.getByTestId('invoice-logo-container'));
+    expect(clickSpy).toHaveBeenCalledTimes(1);
+
+    const customLogo = new File(['logo-bytes'], 'custom-brand-logo.png', { type: 'image/png' });
+    fireEvent.change(logoInput, { target: { files: [customLogo] } });
+
+    await waitFor(() => {
+      const uploadedLogo = screen.getByTestId('invoice-logo-img') as HTMLImageElement;
+      expect(uploadedLogo.src).toContain('UPLOADED_custom-brand-logo.png');
+    });
+
+    const saved = JSON.parse(window.localStorage.getItem(INVOICE_SETTINGS_STORAGE_KEY) || '{}');
+    expect(saved.logoUrl).toContain('UPLOADED_custom-brand-logo.png');
+
+    // Persists across remount
+    unmount();
+    render(<OrderInvoiceView order={sampleOrder} onClose={vi.fn()} />);
+    expect((screen.getByTestId('invoice-logo-img') as HTMLImageElement).src).toContain(
+      'UPLOADED_custom-brand-logo.png'
+    );
+
+    // Can remove logo image completely
+    fireEvent.click(screen.getByTestId('remove-logo-btn'));
+    expect(screen.queryByTestId('invoice-logo-img')).not.toBeInTheDocument();
+    expect(screen.getByTestId('invoice-logo-empty')).toBeInTheDocument();
+    expect(screen.getByTestId('upload-logo-btn')).toHaveTextContent('Upload Logo');
+
+    // Export capture excludes empty placeholder when logo is removed
+    let hasEmptyPlaceholderDuringCapture = true;
+    mockHtml2Canvas.mockImplementationOnce(async (el: HTMLElement) => {
+      hasEmptyPlaceholderDuringCapture =
+        el.querySelector('[data-testid="invoice-logo-empty"]') !== null;
+      return {
+        toDataURL: () => 'data:image/png;base64,captured',
+        toBlob: (cb: (blob: Blob | null) => void) => cb(new Blob(['png'], { type: 'image/png' })),
+      };
+    });
+    fireEvent.click(screen.getAllByRole('button', { name: /download invoice/i })[0]);
+    await waitFor(() => {
+      expect(mockHtml2Canvas).toHaveBeenCalledTimes(1);
+    });
+    expect(hasEmptyPlaceholderDuringCapture).toBe(false);
+
+    // Can restore default logo
+    fireEvent.click(screen.getByTestId('reset-logo-btn'));
+    expect((screen.getByTestId('invoice-logo-img') as HTMLImageElement).src).toContain(
+      DEFAULT_INVOICE_LOGO
+    );
+  });
+
   it('allows removing and restoring Terms and Conditions (both inline and via toolbar toggle)', () => {
     const { unmount } = render(<OrderInvoiceView order={sampleOrder} onClose={vi.fn()} />);
 

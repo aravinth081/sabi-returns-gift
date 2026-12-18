@@ -56,6 +56,76 @@ export interface InvoiceOrderData {
 
 const MAX_INVOICE_IMAGE_BYTES = 350000;
 
+interface InvoiceImageControlsProps {
+  uploadTestId: string;
+  removeTestId: string;
+  resetTestId: string;
+  isUploading: boolean;
+  hasImage: boolean;
+  isCustom: boolean;
+  uploadLabel: string;
+  removeTitle: string;
+  resetTitle: string;
+  onUpload: () => void;
+  onRemove: () => void;
+  onReset: () => void;
+}
+
+function InvoiceImageControls({
+  uploadTestId,
+  removeTestId,
+  resetTestId,
+  isUploading,
+  hasImage,
+  isCustom,
+  uploadLabel,
+  removeTitle,
+  resetTitle,
+  onUpload,
+  onRemove,
+  onReset,
+}: InvoiceImageControlsProps) {
+  return (
+    <div
+      data-html2canvas-ignore="true"
+      className="mt-2 flex flex-wrap justify-end items-center gap-1.5 print:hidden"
+    >
+      <button
+        type="button"
+        data-testid={uploadTestId}
+        disabled={isUploading}
+        onClick={onUpload}
+        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[10px] font-bold bg-blue-50 text-blue-800 border border-blue-200 hover:bg-blue-100 cursor-pointer transition-colors disabled:opacity-60"
+      >
+        <Upload size={11} />
+        {isUploading ? 'Uploading...' : uploadLabel}
+      </button>
+      {hasImage && (
+        <button
+          type="button"
+          data-testid={removeTestId}
+          onClick={onRemove}
+          className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 cursor-pointer transition-colors"
+          title={removeTitle}
+        >
+          <Trash2 size={10} /> Remove
+        </button>
+      )}
+      {isCustom && (
+        <button
+          type="button"
+          data-testid={resetTestId}
+          onClick={onReset}
+          className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-bold bg-gray-100 text-gray-700 border border-gray-300 hover:bg-gray-200 cursor-pointer transition-colors"
+          title={resetTitle}
+        >
+          <RotateCcw size={10} /> Default
+        </button>
+      )}
+    </div>
+  );
+}
+
 export default function OrderInvoiceView({
   order,
   onClose,
@@ -658,51 +728,68 @@ export default function OrderInvoiceView({
                 )
               )}
 
-              <div className="w-[160px] h-[160px] bg-white rounded-full overflow-hidden flex items-center justify-center p-1 border border-gray-100 shadow-sm relative">
-                {resolvedLogoSrc ? (
+              {resolvedLogoSrc ? (
+                <div
+                  data-testid="invoice-logo-container"
+                  onClick={() => {
+                    if (!isCapturing && !isUploadingLogo) {
+                      logoInputRef.current?.click();
+                    }
+                  }}
+                  title={!isCapturing ? 'Click to upload or change logo' : undefined}
+                  className={`w-[160px] h-[160px] bg-white overflow-hidden flex items-center justify-center border shadow-sm relative ${
+                    isCustomLogo ? 'rounded-xl p-1.5' : 'rounded-full p-1'
+                  } ${
+                    !isCapturing
+                      ? 'border-gray-200 cursor-pointer hover:border-blue-300 transition-colors'
+                      : 'border-gray-100'
+                  }`}
+                >
                   <img
                     src={resolvedLogoSrc}
                     alt="Logo"
+                    data-testid="invoice-logo-img"
                     style={{
                       width: '100%',
                       height: '100%',
                       objectFit: 'contain',
                     }}
-                    className="block rounded-full"
+                    className={isCustomLogo ? 'block rounded-lg' : 'block rounded-full'}
                     crossOrigin={isInvoiceAssetExternalUrl(resolvedLogoSrc) ? 'anonymous' : undefined}
                   />
-                ) : (
-                  <span className="text-xs font-bold text-gray-400">No Logo</span>
-                )}
-              </div>
-
-              {showEditControls && (
-                <div
-                  data-html2canvas-ignore="true"
-                  className="mt-2 flex items-center gap-1.5 print:hidden"
-                >
-                  <button
-                    type="button"
-                    data-testid="upload-logo-btn"
-                    disabled={isUploadingLogo}
-                    onClick={() => logoInputRef.current?.click()}
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-bold bg-gray-800 text-white hover:bg-black cursor-pointer disabled:opacity-60"
-                  >
-                    <Upload size={11} />
-                    {isUploadingLogo ? 'Uploading...' : 'Change Logo'}
-                  </button>
-                  {isCustomLogo && (
-                    <button
-                      type="button"
-                      data-testid="reset-logo-btn"
-                      onClick={() => updateSettingsField('logoUrl', DEFAULT_INVOICE_LOGO, true)}
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-bold bg-gray-100 text-gray-700 border border-gray-300 hover:bg-gray-200 cursor-pointer"
-                      title="Restore default logo"
-                    >
-                      <RotateCcw size={10} /> Reset
-                    </button>
-                  )}
                 </div>
+              ) : (
+                !isCapturing && (
+                  <div
+                    data-testid="invoice-logo-empty"
+                    onClick={() => {
+                      if (!isUploadingLogo) {
+                        logoInputRef.current?.click();
+                      }
+                    }}
+                    title="Click to upload logo"
+                    className="w-[160px] h-[120px] bg-white rounded-xl border border-dashed border-gray-300 hover:border-blue-300 flex items-center justify-center text-[11px] font-bold text-gray-400 cursor-pointer print:hidden transition-colors"
+                  >
+                    No logo image
+                  </div>
+                )
+              )}
+
+              {!isCapturing && (
+                <InvoiceImageControls
+                  uploadTestId="upload-logo-btn"
+                  removeTestId="remove-logo-btn"
+                  resetTestId="reset-logo-btn"
+                  isUploading={isUploadingLogo}
+                  hasImage={settings.logoUrl !== ''}
+                  isCustom={isCustomLogo}
+                  uploadLabel={settings.logoUrl ? 'Change Logo' : 'Upload Logo'}
+                  removeTitle="Remove logo image"
+                  resetTitle="Restore default logo"
+                  onUpload={() => logoInputRef.current?.click()}
+                  onRemove={() => updateSettingsField('logoUrl', '', true)}
+                  onReset={() => updateSettingsField('logoUrl', DEFAULT_INVOICE_LOGO, true)}
+                />
               )}
             </div>
           </div>
@@ -921,43 +1008,20 @@ export default function OrderInvoiceView({
 
               {/* Direct Signature Upload & Controls right in the Signature block */}
               {!isCapturing && (
-                <div
-                  data-html2canvas-ignore="true"
-                  className="mt-2 flex flex-wrap justify-end items-center gap-1.5 print:hidden"
-                >
-                  <button
-                    type="button"
-                    data-testid="upload-signature-btn"
-                    disabled={isUploadingSignature}
-                    onClick={() => signatureInputRef.current?.click()}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[10px] font-bold bg-blue-50 text-blue-800 border border-blue-200 hover:bg-blue-100 cursor-pointer transition-colors disabled:opacity-60"
-                  >
-                    <Upload size={11} />
-                    {isUploadingSignature ? 'Uploading...' : 'Upload Signature'}
-                  </button>
-                  {settings.signatureImageUrl !== '' && (
-                    <button
-                      type="button"
-                      data-testid="remove-signature-btn"
-                      onClick={() => updateSettingsField('signatureImageUrl', '', true)}
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 cursor-pointer transition-colors"
-                      title="Remove signature image"
-                    >
-                      <Trash2 size={10} /> Remove
-                    </button>
-                  )}
-                  {isCustomSignature && (
-                    <button
-                      type="button"
-                      data-testid="reset-signature-btn"
-                      onClick={() => updateSettingsField('signatureImageUrl', DEFAULT_INVOICE_SIGNATURE, true)}
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-bold bg-gray-100 text-gray-700 border border-gray-300 hover:bg-gray-200 cursor-pointer transition-colors"
-                      title="Restore default signature"
-                    >
-                      <RotateCcw size={10} /> Default
-                    </button>
-                  )}
-                </div>
+                <InvoiceImageControls
+                  uploadTestId="upload-signature-btn"
+                  removeTestId="remove-signature-btn"
+                  resetTestId="reset-signature-btn"
+                  isUploading={isUploadingSignature}
+                  hasImage={settings.signatureImageUrl !== ''}
+                  isCustom={isCustomSignature}
+                  uploadLabel="Upload Signature"
+                  removeTitle="Remove signature image"
+                  resetTitle="Restore default signature"
+                  onUpload={() => signatureInputRef.current?.click()}
+                  onRemove={() => updateSettingsField('signatureImageUrl', '', true)}
+                  onReset={() => updateSettingsField('signatureImageUrl', DEFAULT_INVOICE_SIGNATURE, true)}
+                />
               )}
             </div>
           </div>
