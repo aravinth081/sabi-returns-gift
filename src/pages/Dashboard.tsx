@@ -89,23 +89,16 @@ import {
   copyProductText,
   copyProductRawImage
 } from "@/lib/productCardGenerator";
+import {
+  TargetMonthYearPicker,
+  ParetoMonthPickerPopover,
+  ParetoYearPickerPopover
+} from "@/components/MonthYearPickers";
+import { MONTH_OPTIONS } from "@/lib/monthYearPickers";
 
 const COLORS = ['#0088FE', '#00C49F', '#FFBB28', '#FF8042', '#8884d8', '#ffc658', '#ff7300'];
 
-const PARETO_MONTHS_LIST = [
-  { value: '01', label: 'Jan', fullLabel: 'January' },
-  { value: '02', label: 'Feb', fullLabel: 'February' },
-  { value: '03', label: 'Mar', fullLabel: 'March' },
-  { value: '04', label: 'Apr', fullLabel: 'April' },
-  { value: '05', label: 'May', fullLabel: 'May' },
-  { value: '06', label: 'Jun', fullLabel: 'June' },
-  { value: '07', label: 'Jul', fullLabel: 'July' },
-  { value: '08', label: 'Aug', fullLabel: 'August' },
-  { value: '09', label: 'Sep', fullLabel: 'September' },
-  { value: '10', label: 'Oct', fullLabel: 'October' },
-  { value: '11', label: 'Nov', fullLabel: 'November' },
-  { value: '12', label: 'Dec', fullLabel: 'December' },
-];
+const PARETO_MONTHS_LIST = MONTH_OPTIONS;
 
 const CHOCOLATE_PRICES_MAP: Record<string, { retail: number; wholesale: number }> = {
   "10 rs 5 star": { retail: 22, wholesale: 9 },
@@ -2277,8 +2270,6 @@ export default function Dashboard({ initialTab }: { initialTab?: any } = {}) {
   const [paretoMonthPickerOpen, setParetoMonthPickerOpen] = useState(false);
   const [paretoYearPickerOpen, setParetoYearPickerOpen] = useState(false);
   const [paretoMonthPickerYear, setParetoMonthPickerYear] = useState<number>(new Date().getFullYear());
-  const paretoMonthPickerRef = useRef<HTMLDivElement>(null);
-  const paretoYearPickerRef = useRef<HTMLDivElement>(null);
 
   // Helper to compute date range when month and/or year are selected
   const computeRevenueDateRange = (monthVal: string, yearVal: string) => {
@@ -2411,23 +2402,6 @@ export default function Dashboard({ initialTab }: { initialTab?: any } = {}) {
       setParetoMonthPickerYear(parseInt(currentTabYear, 10));
     }
   }, [activeTab, d1RevenueYearKey, d2RevenueYearKey]);
-
-  useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      if (paretoMonthPickerRef.current && !paretoMonthPickerRef.current.contains(e.target as Node)) {
-        setParetoMonthPickerOpen(false);
-      }
-      if (paretoYearPickerRef.current && !paretoYearPickerRef.current.contains(e.target as Node)) {
-        setParetoYearPickerOpen(false);
-      }
-    };
-    if (paretoMonthPickerOpen || paretoYearPickerOpen) {
-      document.addEventListener('mousedown', handleClickOutside);
-    }
-    return () => {
-      document.removeEventListener('mousedown', handleClickOutside);
-    };
-  }, [paretoMonthPickerOpen, paretoYearPickerOpen]);
   const countFilter = activeTab === 'dashboard2' ? d2CountFilter : d1CountFilter;
   const setCountFilter = activeTab === 'dashboard2' ? setD2CountFilter : setD1CountFilter;
   const dashboardSearch = activeTab === 'dashboard2' ? d2DashboardSearch : d1DashboardSearch;
@@ -9822,22 +9796,11 @@ export default function Dashboard({ initialTab }: { initialTab?: any } = {}) {
 
                         {/* Month & Year Editable Picker Badge */}
                         <div className="relative shrink-0">
-                          <input
-                            type="month"
+                          <TargetMonthYearPicker
                             value={targetMonthKey}
-                            onChange={(e) => {
-                              if (e.target.value) setTargetMonthKey(e.target.value);
-                            }}
-                            className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-20"
-                            title="Click to Change Month & Year"
+                            onChange={setTargetMonthKey}
+                            extraYears={availableRevenueYears}
                           />
-                          <button
-                            type="button"
-                            className="flex items-center gap-1 text-[10px] font-black text-amber-300 bg-slate-900/90 hover:bg-slate-900 px-2 py-0.5 rounded-lg border border-amber-400/50 shadow-md cursor-pointer transition-all hover:scale-105 whitespace-nowrap shrink-0"
-                          >
-                            <span className="whitespace-nowrap">{format(new Date(targetMonthKey + "-01"), "MMM yyyy")}</span>
-                            <Pencil size={9} className="text-amber-400 ml-0.5 shrink-0" />
-                          </button>
                         </div>
                       </div>
                       
@@ -10008,182 +9971,40 @@ export default function Dashboard({ initialTab }: { initialTab?: any } = {}) {
 
                       <div className="flex items-center gap-1.5 w-full">
                         {/* MONTH PICKER */}
-                        <div className="relative flex-1" ref={paretoMonthPickerRef}>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (!paretoMonthPickerOpen) {
-                                if (revenueYearKey && /^\d{4}$/.test(revenueYearKey)) {
-                                  setParetoMonthPickerYear(parseInt(revenueYearKey, 10));
-                                }
-                              }
-                              setParetoMonthPickerOpen(!paretoMonthPickerOpen);
-                              setParetoYearPickerOpen(false);
+                        <div className="relative flex-1">
+                          <ParetoMonthPickerPopover
+                            open={paretoMonthPickerOpen}
+                            onOpenChange={(nextOpen) => {
+                              setParetoMonthPickerOpen(nextOpen);
+                              if (nextOpen) setParetoYearPickerOpen(false);
                             }}
-                            className={`w-full flex items-center justify-center gap-1 px-1.5 py-1 border rounded-lg text-[10px] font-bold outline-none cursor-pointer shadow-inner tracking-tight transition-all ${
-                              revenueMonthKey
-                                ? 'border-cyan-400 text-cyan-300 bg-cyan-400/15 shadow-sm shadow-cyan-500/20 ring-1 ring-cyan-400/30'
-                                : 'border-white/20 text-slate-400 bg-[#162035] hover:border-cyan-400/60'
-                            }`}
-                            title="Filter by Month"
-                          >
-                            <Calendar size={11} className="text-cyan-400 shrink-0" />
-                            <span className="truncate">{revenueMonthKey ? formattedRevenueMonthLabel : 'Month'}</span>
-                          </button>
-                          {/* Month Picker Popover */}
-                          {paretoMonthPickerOpen && (
-                            <div className="absolute bottom-full left-0 mb-2 w-[230px] bg-[#0c1424] border-2 border-cyan-400/60 rounded-2xl shadow-[0_20px_50px_rgba(0,0,0,0.9)] p-3 z-[999] animate-in fade-in zoom-in-95 duration-150 backdrop-blur-xl">
-                              {/* Year Nav Row inside Month Picker */}
-                              <div className="flex items-center justify-between mb-2.5 px-2 py-1 bg-[#162238] rounded-xl border border-cyan-400/30 shadow-inner">
-                                <button
-                                  type="button"
-                                  onClick={() => setParetoMonthPickerYear(prev => prev - 1)}
-                                  className="text-slate-300 hover:text-cyan-300 p-1 rounded-lg hover:bg-cyan-400/10 cursor-pointer transition-colors"
-                                  title="Previous Year"
-                                >
-                                  <ChevronLeft size={15} />
-                                </button>
-                                <div className="flex items-center gap-1.5">
-                                  <span className="text-[12px] font-black text-cyan-300 tracking-wider">
-                                    {paretoMonthPickerYear}
-                                  </span>
-                                  {revenueYearKey && String(paretoMonthPickerYear) === revenueYearKey && (
-                                    <span className="text-[8px] bg-purple-500/30 text-purple-300 px-1.5 py-0.5 rounded font-bold uppercase">
-                                      Active
-                                    </span>
-                                  )}
-                                </div>
-                                <button
-                                  type="button"
-                                  onClick={() => setParetoMonthPickerYear(prev => prev + 1)}
-                                  className="text-slate-300 hover:text-cyan-300 p-1 rounded-lg hover:bg-cyan-400/10 cursor-pointer transition-colors"
-                                  title="Next Year"
-                                >
-                                  <ChevronRight size={15} />
-                                </button>
-                              </div>
-                              {/* 4x3 Month Grid (Jan - Dec) */}
-                              <div className="grid grid-cols-4 gap-1.5">
-                                {PARETO_MONTHS_LIST.map(m => {
-                                  const isMonthSelected = revenueMonthKey === m.value || (revenueMonthKey && revenueMonthKey.endsWith(`-${m.value}`));
-                                  const isYearMatching = !revenueYearKey || revenueYearKey === String(paretoMonthPickerYear);
-                                  const isActive = Boolean(isMonthSelected && isYearMatching);
-                                  return (
-                                    <button
-                                      key={m.value}
-                                      type="button"
-                                      onClick={() => {
-                                        handleRevenueMonthChange(m.value, paretoMonthPickerYear);
-                                        setParetoMonthPickerOpen(false);
-                                      }}
-                                      className={`py-1.5 rounded-lg text-[11px] font-black cursor-pointer transition-all ${
-                                        isActive
-                                          ? 'bg-gradient-to-r from-cyan-500 to-blue-500 text-white shadow-lg shadow-cyan-500/40 scale-105 ring-2 ring-cyan-300'
-                                          : 'text-slate-200 bg-[#141e33] hover:bg-cyan-400/20 hover:text-cyan-300 border border-white/5'
-                                      }`}
-                                    >
-                                      {m.label}
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                              {/* Action buttons inside Month Picker */}
-                              <div className="mt-2.5 pt-2 border-t border-white/10 flex items-center gap-1.5">
-                                {revenueMonthKey ? (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      handleRevenueMonthChange('');
-                                      setParetoMonthPickerOpen(false);
-                                    }}
-                                    className="flex-1 py-1.5 text-[10px] font-black text-rose-400 hover:text-white bg-rose-500/10 hover:bg-rose-500/30 rounded-lg cursor-pointer transition-colors border border-rose-500/40 uppercase tracking-wider text-center"
-                                  >
-                                    ✕ All Months ({revenueYearKey || paretoMonthPickerYear})
-                                  </button>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      handleRevenueYearChange(String(paretoMonthPickerYear));
-                                      setParetoMonthPickerOpen(false);
-                                    }}
-                                    className="flex-1 py-1.5 text-[10px] font-black text-cyan-300 hover:text-white bg-cyan-500/15 hover:bg-cyan-500/30 rounded-lg cursor-pointer transition-colors border border-cyan-500/40 uppercase tracking-wider text-center"
-                                  >
-                                    Full Year {paretoMonthPickerYear}
-                                  </button>
-                                )}
-                              </div>
-                            </div>
-                          )}
+                            pickerYear={paretoMonthPickerYear}
+                            onPickerYearChange={setParetoMonthPickerYear}
+                            revenueMonthKey={revenueMonthKey}
+                            revenueYearKey={revenueYearKey}
+                            formattedMonthLabel={formattedRevenueMonthLabel}
+                            availableYears={availableRevenueYears}
+                            onSelectMonth={(monthVal, yearVal) => handleRevenueMonthChange(monthVal, yearVal)}
+                            onClearMonth={() => handleRevenueMonthChange('')}
+                            onSelectFullYear={(yearVal) => handleRevenueYearChange(yearVal)}
+                          />
                         </div>
 
                         {/* YEAR PICKER */}
-                        <div className="relative flex-1" ref={paretoYearPickerRef}>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setParetoYearPickerOpen(!paretoYearPickerOpen);
-                              setParetoMonthPickerOpen(false);
+                        <div className="relative flex-1">
+                          <ParetoYearPickerPopover
+                            open={paretoYearPickerOpen}
+                            onOpenChange={(nextOpen) => {
+                              setParetoYearPickerOpen(nextOpen);
+                              if (nextOpen) setParetoMonthPickerOpen(false);
                             }}
-                            className={`w-full flex items-center justify-center gap-1 px-1.5 py-1 border rounded-lg text-[10px] font-bold outline-none cursor-pointer shadow-inner tracking-tight transition-all ${
-                              revenueYearKey
-                                ? 'border-purple-400 text-purple-300 bg-purple-400/15 shadow-sm shadow-purple-500/20 ring-1 ring-purple-400/30'
-                                : 'border-white/20 text-slate-400 bg-[#162035] hover:border-purple-400/60'
-                            }`}
-                            title="Filter by Year"
-                          >
-                            <CalendarDays size={11} className="text-purple-400 shrink-0" />
-                            <span className="truncate">{revenueYearKey || 'Year'}</span>
-                          </button>
-                          {/* Year Picker Popover */}
-                          {paretoYearPickerOpen && (
-                            <div className="absolute bottom-full right-0 mb-2 w-[150px] bg-[#0c1424] border-2 border-purple-400/60 rounded-2xl shadow-[0_20px_50px_rgba(0,0,0,0.9)] p-2.5 z-[999] animate-in fade-in zoom-in-95 duration-150 max-h-[220px] overflow-y-auto custom-scrollbar backdrop-blur-xl">
-                              <div className="text-[10px] font-black text-purple-300 uppercase tracking-wider mb-2 px-1 flex items-center justify-between">
-                                <span>Select Year</span>
-                                {revenueMonthKey && (
-                                  <span className="text-[8px] text-cyan-300 bg-cyan-400/10 px-1 py-0.2 rounded font-black">
-                                    {formattedRevenueMonthLabel}
-                                  </span>
-                                )}
-                              </div>
-                              <div className="space-y-1">
-                                {availableRevenueYears.map(y => {
-                                  const isActive = revenueYearKey === y;
-                                  return (
-                                    <button
-                                      key={y}
-                                      type="button"
-                                      onClick={() => {
-                                        handleRevenueYearChange(y);
-                                        setParetoYearPickerOpen(false);
-                                      }}
-                                      className={`w-full py-1.5 px-2 rounded-lg text-[11px] font-bold cursor-pointer transition-all flex items-center justify-between ${
-                                        isActive
-                                          ? 'bg-gradient-to-r from-purple-600 to-indigo-600 text-white shadow-lg shadow-purple-500/30 font-black ring-1 ring-purple-300'
-                                          : 'text-slate-200 bg-[#141e33] hover:bg-purple-400/20 hover:text-purple-300 border border-white/5'
-                                      }`}
-                                    >
-                                      <span>{y}</span>
-                                      {isActive && <Check size={12} strokeWidth={3} />}
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                              {/* Clear Year Filter */}
-                              {revenueYearKey && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    handleRevenueYearChange('');
-                                    setParetoYearPickerOpen(false);
-                                  }}
-                                  className="w-full mt-2 pt-1 text-[9px] font-bold text-rose-400 hover:text-white hover:bg-rose-500/30 rounded-lg cursor-pointer transition-colors border border-rose-500/30 uppercase tracking-wider text-center"
-                                >
-                                  ✕ Clear Year
-                                </button>
-                              )}
-                            </div>
-                          )}
+                            revenueYearKey={revenueYearKey}
+                            revenueMonthKey={revenueMonthKey}
+                            formattedMonthLabel={formattedRevenueMonthLabel}
+                            availableYears={availableRevenueYears}
+                            onSelectYear={(yearVal) => handleRevenueYearChange(yearVal)}
+                            onClearYear={() => handleRevenueYearChange('')}
+                          />
                         </div>
 
                         {/* Clear All Button */}
